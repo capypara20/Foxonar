@@ -6,16 +6,16 @@ const DESIGN_URL = 'https://github.com/capypara20/Foxonar/blob/main/docs/design.
 
 // 設計書の見出し（番号も含めて、そのまま）。GitHub の見出しへのリンクを作るのに使う
 const REF = {
-  receive: '5.12 OS イベントの受け取り方',
-  narrow: '5.1 監視フォルダの条件',
-  debounce: '5.4 デバウンスのまとめ方',
-  filter: '5.8 名前変更・移動とフィルタ',
+  receive: '5.1 OS イベントの受け取り方',
+  narrow: '5.2 監視フォルダの条件',
+  debounce: '5.3 デバウンスのまとめ方',
+  filter: '6.1 名前変更・移動とフィルタ',
   parts: '4.3 設定の部品のつながり',
-  pending: '5.9 待ち表で待つもの',
-  fail: '6.1 失敗と依存',
-  result: '6.3 ステップの成否',
-  logs: '7.1 3 つのログと保存のしかた',
-  columns: '7.2 列と ID',
+  pending: '6.3 待ち表で待つもの',
+  fail: '7.1 失敗と依存',
+  result: '7.3 ステップの成否',
+  logs: '8.1 3 つのログと保存のしかた',
+  columns: '8.2 列と ID',
 };
 
 // 図の箱。sub は、例がその箱に札（tags）を付けないときに出す小さい字

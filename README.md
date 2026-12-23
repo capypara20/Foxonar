@@ -50,7 +50,7 @@ C:\inbox に cat.jpg が来た
 ## 開発
 
 - 言語：Rust 1.98.1（`rust-toolchain.toml` で決める）
-- 主に WSL（Ubuntu-24.04）で開発し、Windows 向けのビルドも WSL から行う。くわしくは [設計書 9.1](docs/design.ja.md#91-開発のしかた)
+- 主に WSL（Ubuntu-24.04）で開発し、Windows 向けのビルドも WSL から行う。くわしくは [設計書 10.1「開発のしかた」](docs/design.ja.md#101-開発のしかた)
 - AI エージェント（Claude Code など）と一緒に設計している。AI 向けの説明書は [AGENTS.md](AGENTS.md)
 
 ## ライセンス
