@@ -8,7 +8,7 @@ Foxonar の図つきのページ（`docs/flow/`）を、スマホやノート PC
 
 URL は、今ある `tailscale serve` の :443 に `/foxonar/` を足した形にする。推測されにくい文字を入れる必要は無い。
 
-しばらく見られればよいので、公開してから 7 日で自動で消す。
+期限は付けず、公開したままにする。自動で消すしくみは要らない。
 
 ## 2. アプリ側が用意したもの
 
@@ -26,13 +26,7 @@ URL は、今ある `tailscale serve` の :443 に `/foxonar/` を足した形�
    tailscale serve --bg --https=443 --set-path=/foxonar/ /home/capypara20/.local/state/foxonar/zu/
    ```
 
-2. 7 日後に、`/foxonar/` の公開だけを自動で止め、`/home/capypara20/.local/state/foxonar/zu/` を消す。途中で PC を再起動しても、消し忘れない形にする。`tailscale serve reset` は、ほかのアプリの公開も消えるので使わない。
-
-   ```bash
-   tailscale serve --https=443 --set-path=/foxonar/ off
-   ```
-
-3. アプリの台帳（`docs/APPS.md`）に Foxonar の行を足す。
+2. アプリの台帳（`docs/APPS.md`）に Foxonar の行を足す。
 
 コマンドは案で、まだ試していない。infra の決まりに合う形に変えてよい。
 
@@ -41,4 +35,3 @@ URL は、今ある `tailscale serve` の :443 に `/foxonar/` を足した形�
 1. `tailscale serve status` で、`/foxonar/` が「tailnet only」の側にあり、前からあるパスもそのまま残っている。
 2. Tailscale につないだスマホで `/foxonar/` を開くと、「図で見る Foxonar」が出て、「内部設計」に切り替えられる。
 3. Tailscale を切ったスマホでは開けない。Funnel の側の `/foxonar/` でも開けない。
-4. 自動で消すタイマーの、次に動く時刻が 7 日後になっている。
