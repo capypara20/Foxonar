@@ -619,7 +619,7 @@ When a job moves a file, that is also detected as a change. To keep a job from c
 
 For example, suppose a job for `inbox` moves cat.jpg to the watched folder `work`. In `inbox` this is a delete, so the "also delete from the cloud" trigger does not fire. In `work` it is a create, so the jobs for `work` carry on from there.
 
-Only changes made by built-in steps (copy, move, delete) can be told apart. The OS does not say who made a change, so changes made by programs that were started are treated as ordinary changes.
+Only changes made by built-in steps (copy, move, delete) can be told apart. The OS does not say who made a change, so changes made by programs that were started are treated as ordinary changes. If this makes the same job execute over and over, it is the user's responsibility.
 
 Changes that do not fire are still recorded in the detection log as usual. However, changes to Foxonar's own files (the app log, SQLite, and so on) are not detected.
 
