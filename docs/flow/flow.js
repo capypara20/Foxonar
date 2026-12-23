@@ -240,7 +240,7 @@ function drawStep(s, st) {
 function drawInfo() {
   $('#info').innerHTML = sel && dg.node[sel]
     ? `<b>${esc(NODES[sel].label)}</b>：${fmt(NODES[sel].info)} ${refLink(NODES[sel].ref)}`
-    : '箱を押すと、その箱の説明が出ます。';
+    : '箱を押すと、その箱の説明が出る。';
 }
 
 function drawPicker() {
