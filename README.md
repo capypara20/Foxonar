@@ -43,7 +43,7 @@ C:\inbox に cat.jpg が来た
 | [設計書](docs/design.ja.md)（[英訳](docs/design.md)） | 決まった「どうやるか」 |
 | [用語集](docs/glossary.ja.md)（[英訳](docs/glossary.md)） | Foxonar で使う言葉の意味 |
 | [宿題一覧](docs/todo.ja.md) | まだ決めていないことと、その案 |
-| [図つきのページ](docs/flow/flow.html) | 3 つの例を、動く図で 1 段ずつ追う。GitHub では HTML のまま表示されるので、clone かダウンロードをして、ブラウザで開く |
+| [図つきのページ](docs/flow/flow.html) | 外部設計（使う人から見えるもの）と内部設計（中のしくみ）を、図で見る。変化が届いてからランが終わるまでは、動く図で追える。GitHub では HTML のまま表示されるので、clone かダウンロードをして、ブラウザで開く |
 
 日本語の文書が正本である。英訳と食い違うときは、日本語版に従う。
 

@@ -9,7 +9,7 @@ Foxonar is an app that automatically starts the work you have set up when a file
 
 This document contains only what has been decided. Anything decided provisionally is marked "provisional". What is not decided yet is in the [to-do list](todo.ja.md) (Japanese only). The "Reasons" box at the end of a section holds only the reasons that someone might overturn a decision without knowing.
 
-The meanings of the words are in the [glossary](glossary.md). To follow the flow on a diagram, open the [flow page](flow/flow.html) in a browser (Japanese only).
+The meanings of the words are in the [glossary](glossary.md). To see the design as diagrams, open the [flow page](flow/flow.html) in a browser (Japanese only).
 
 ## Summary of decisions
 

@@ -1,4 +1,4 @@
-// Foxonar の動きの流れ（flow.html）を動かす部分。中身は flow-data.js にある。
+// 「動きの流れ」の図（flow.html）を動かす部分。中身は flow-data.js にある。図の切り替えは pages.js。
 // file:// で開いても動くように、モジュールにせず、ふつうのスクリプトとして読み込む。
 
 const $ = (s) => document.querySelector(s);
@@ -18,6 +18,7 @@ const lessMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
 
 let sc = 0, k = 0, sel = null;
 let playing = false, timer = 0;
+let opened = false;  // 「動きの流れ」の図を出しているか
 let gen = 0;  // 段が変わるたびに増やす。古い段の動きは、これを見て止まる
 let dg = null; // 今の図の部品（箱・線・札を置く所）
 
@@ -234,7 +235,7 @@ function drawLog(s, st, moving) {
 }
 
 function drawStep(s, st) {
-  $('#step').innerHTML = `<div class="stepno">${k + 1} / ${s.steps.length}</div><h2>${esc(st.t)}</h2><p>${fmt(st.b)}</p>${refLink(st.ref)}`;
+  $('#step').innerHTML = `<div class="stepno">${k + 1} / ${s.steps.length}</div><h3>${esc(st.t)}</h3><p>${fmt(st.b)}</p>${refLink(st.ref)}`;
 }
 
 function drawInfo() {
@@ -304,14 +305,23 @@ $('#play').onclick = () => {
   go(sc, k === SCENARIOS[sc].steps.length - 1 ? 0 : k, true);
 };
 document.addEventListener('keydown', (ev) => {
-  if (ev.altKey || ev.ctrlKey || ev.metaKey) return;
+  if (!opened || ev.altKey || ev.ctrlKey || ev.metaKey) return;
   if (ev.key === 'ArrowRight') next();
   else if (ev.key === 'ArrowLeft') prev();
 });
-narrowScreen.addEventListener('change', () => { playing = false; pickScenario(sc, k, false); });
+narrowScreen.addEventListener('change', () => { if (opened) { playing = false; pickScenario(sc, k, false); } });
 
-// URL の #word-3 のような印から、例と段を戻す
-const m = location.hash.match(/^#([a-z]+)-(\d+)$/);
-const from = m ? SCENARIOS.findIndex((s) => s.id === m[1]) : -1;
-if (from >= 0) pickScenario(from, Math.min(Math.max(Number(m[2]) - 1, 0), SCENARIOS[from].steps.length - 1), false);
-else pickScenario(0);
+// 図を出す・隠す（pages.js から呼ぶ）。id が無ければ、前に見ていた所から
+function openPlayer(id, step) {
+  const i = id ? SCENARIOS.findIndex((s) => s.id === id) : sc;
+  const n = id ? Math.min(Math.max(step - 1, 0), SCENARIOS[i].steps.length - 1) : k;
+  opened = true;
+  playing = false;
+  pickScenario(i, n, !id && n === 0);
+}
+function closePlayer() {
+  opened = false;
+  playing = false;
+  clearTimeout(timer);
+  gen++;
+}
