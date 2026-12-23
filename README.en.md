@@ -43,7 +43,7 @@ the results go to the run log, which you can view in the browser (Web UI)
 | [Design document](docs/design.md) ([Japanese](docs/design.ja.md)) | How things are done, as decided, and why |
 | [Glossary](docs/glossary.md) ([Japanese](docs/glossary.ja.md)) | The meaning of the words used in Foxonar |
 | [To-do list](docs/todo.ja.md) (Japanese only) | What is not decided yet, and the proposals |
-| [Flow page](docs/flow.html) (Japanese only) | Follows the design document's examples step by step on a flow diagram. GitHub shows it as HTML source, so clone or download it and open it in a browser |
+| [Flow page](docs/flow/flow.html) (Japanese only) | Follows the design document's examples step by step on a flow diagram. GitHub shows it as HTML source, so clone or download it and open it in a browser |
 
 - The Japanese documents are authoritative. If a translation disagrees, follow the Japanese version.
 
