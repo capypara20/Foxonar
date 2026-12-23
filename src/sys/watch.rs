@@ -22,7 +22,7 @@ pub fn start(paths: &[&str]) -> Result<(RecommendedWatcher, Receiver<Result<Even
 /// notify の種類を、デバウンスに渡す OS イベントの種類に直す
 ///
 /// 開いただけ（Access）など、デバウンスに要らない種類は None にして捨てる。
-/// 名前変更（Modify の Name）も今は Changed として扱う（本当の扱いは設計書 5.5）。
+/// 名前変更（Modify の Name）も今は Changed として扱う（本当の扱いは設計書 5.4「名前変更・移動のまとめ方」）。
 pub fn to_os_event_kind(kind: &EventKind) -> Option<OsEventKind> {
     match kind {
         EventKind::Create(_) => Some(OsEventKind::Created),
