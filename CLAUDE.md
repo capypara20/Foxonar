@@ -2,7 +2,7 @@
 
 # Claude Code だけの決まり
 
-上の AGENTS.md が本体です。ここには Claude Code にしか無いしくみだけを書きます。
+上の AGENTS.md が本体である。ここには Claude Code にしか無いしくみだけを書く。
 
 ## スキル（`.claude/skills/`）
 
