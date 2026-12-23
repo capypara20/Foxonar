@@ -2,67 +2,64 @@
 
 > **Note:** This is an English translation of [design.ja.md](design.ja.md).
 > The Japanese version is authoritative. If the two disagree, follow the Japanese version.
-> Last synced: 2026-10-23 (up to 9.2).
+> Last synced: 2026-12-23.
 > Terms follow the [glossary](glossary.md). See its translation notes ("watched folder", and when the verb "run" is avoided).
 
-This is the design document for Foxonar. It records how things are done, as decided, and the reasons for those decisions.
+Foxonar is an app that automatically starts the work you have set up when a file arrives in a folder. It logs what arrived, when, and what was executed. When something was not executed, you can find out why.
 
-- What is written here has been decided. Anything decided only provisionally is marked "provisional".
-- A section that has reasons beyond its body text, options that were not chosen, or things that were verified ends with a "Reasons" box that holds them. When a similar topic comes up, look here.
-- What is not decided yet, and the proposals for it, go in the [to-do list](todo.ja.md) (Japanese only). Once something is decided, its method and reasons are written in a section here, and it is removed from the to-do list.
-- Words are used with the meanings in the [glossary](glossary.md).
-- A page that lets you follow the flow step by step, picking an example: [flow.html](flow/flow.html) (open it in a browser; Japanese only). It is only an overview, so when the two disagree, follow this design document.
-- The history of the discussions up to 2026-10-21 is kept in the old discussion record `docs/archive/`. It is not in git and is kept only locally (Japanese only; you normally do not need to read it).
-- The chapters go from the outside in: purpose and scope → overall structure → Web UI → config file → watching and detection → executing runs → logs → desktop notifications. The last chapter, 9, is about what it is built with (the physical design).
+This document contains only what has been decided. Anything decided provisionally is marked "provisional". What is not decided yet is in the [to-do list](todo.ja.md) (Japanese only). The "Reasons" box at the end of a section holds only the reasons that someone might overturn a decision without knowing.
+
+The meanings of the words are in the [glossary](glossary.md). To follow the flow on a diagram, open the [flow page](flow/flow.html) in a browser (Japanese only).
 
 ## Summary of decisions
 
-| Chapter | What was decided |
+| Chapter | In a sentence |
 |---|---|
-| 1. Purpose and scope | A resident app that watches watched folders, detects changes, and starts jobs when a change matches a trigger. Windows and Linux (including servers without a screen). No shell is used. Licensed under MIT OR Apache-2.0 |
-| 2. Overall structure | The resident "core" has no screen. The screen is the Web UI. It can start at login or as a service. Only one core can use the same config file. When stopping, it waits only for a grace period, and runs that do not finish become interrupted. What has not started yet continues from where it left off at the next start |
-| 3. Web UI | Served by the web server inside the core. By default, only from the same PC. A token is always required. Only HTTPS on addresses other than `127.0.0.1` |
-| 4. Config file | TOML. Normally written from the Web UI; people may also edit it directly. Reloaded automatically when it changes. If it cannot be read at startup, Foxonar does not start. Triggers point to watched folders and jobs by ID. Delete removes files immediately (no recycle bin) |
-| 5. Watching and detection | os event → narrowed by the folder conditions → debounce → change. The kinds of change are create, modify, delete, rename, and move. Renames and moves are boundaries. A whole folder coming in or going out is extended to the paths inside it. When a change matches a trigger, it waits in the pending table for writing to finish and for any firing on the same path to finish. Foxonar keeps a known state, and each watched folder chooses what to do about what happened while Foxonar was stopped. When a watched folder is lost, Foxonar reports it and stops watching it; when it reappears, Foxonar only remembers its contents and watches it again. On Windows, a fork of notify changed to use ReadDirectoryChangesExW |
-| 6. Executing runs | One trigger starts multiple jobs concurrently. The order is written as dependencies. The steps in a job are sequential and stop on failure. A job does not start if a dependency did not succeed. Success is decided by the exit code. To stop a step, Foxonar first asks, then forces it if needed |
-| 7. Logs | The detection log and run log (SQLite) and the app log (text). They can be followed by detection ID and run ID. "Why did a job not execute?" can always be answered from the run log |
-| 8. Desktop notifications | The user chooses which of detection, success, and failure to report. When many arrive at once, they are combined |
-| 9. How it is built | Development is done mainly on Ubuntu-24.04 in WSL. The repository is cloned in two places, WSL and Windows, and kept in sync through GitHub. Windows checks are also done by building for Windows from WSL. The Rust version is pinned to 1.98.1 with `rust-toolchain.toml`. Every push is checked on both OSes with GitHub Actions |
+| 1. Purpose and scope | Watches folders and starts jobs when something changes. Works on Windows and Linux |
+| 2. Overall structure | A "core" without a screen stays resident, and the screen opens in a browser |
+| 3. Web UI | Opens only from the same PC. A token is always required |
+| 4. Config file | Two TOML files. Reloaded automatically when they are rewritten |
+| 5. Watching and detection | Merges the many small reports from the OS into one change |
+| 6. Firing | Starts jobs from a change that matched a trigger, after writing has finished |
+| 7. Executing runs | Jobs are concurrent; the steps in a job are sequential. After a failure, the rest is not executed |
+| 8. Logs | What arrived (detection log), what was executed (run log), and what Foxonar itself did (app log) |
+| 9. Desktop notifications | Choose which of arrived, succeeded, and failed to be told about |
+| 10. How it is built | Rust and tokio. Built in four parts, starting from the "minimal flow" |
 
 ## 1. Purpose and scope
 
+This chapter decides what Foxonar does and does not do.
+
 ### 1.1 What Foxonar does
 
-- Foxonar is a resident app that watches watched folders, detects changes, and starts jobs when a change matches a trigger. It works exactly as the user configured it.
-- Even without any jobs, you can check in the detection log what files came into a watched folder.
-- Supported OSes are Windows and Linux. Linux includes servers without a screen.
-- There are two ways to use it.
+Foxonar watches the watched folders, detects changes, and starts jobs when a change matches a trigger. Even without any jobs, the detection log shows what files arrived.
 
-| Way | How it starts | How to open the Web UI | Desktop notifications |
+It works on Windows and Linux, including Linux servers without a screen. There are two main ways to use it.
+
+| Use | How it starts | How to open the Web UI | Desktop notifications |
 |---|---|---|---|
-| Use on a desktop | Starts at login | A browser on the same PC | Can be shown |
-| Use as a server | As a service | A browser on your own machine, through an SSH tunnel | Cannot be shown |
+| On a desktop | At login | A browser on the same PC | Available |
+| As a server | As a service | Your own browser, through an SSH tunnel | Not available |
 
 ### 1.2 What it does not do
 
-- Executing commands through a shell. External programs are started with exec (4.4).
-- Connections from other PCs or smartphones are not built at first. They will be added later.
+Foxonar does not execute commands through a shell. External programs are started directly by an exec step.
+
+Connections from other PCs and smartphones are left out at first and will be added later.
 
 > **Reasons**
-> - No shell: when a string is passed to a shell,
->   - A file name gets executed as a command. Quoting it as `"{path}"` does not prevent this (with a file named `$(touch pwned).jpg`, sh executes `touch pwned`). Anyone who can write to a watched folder could execute commands with Foxonar's permissions.
->   - The quoting and escaping rules differ between shells (sh, cmd, PowerShell), so the same config cannot be used across OSes.
->   - Failures are hard to see (a failure in the middle of a pipe counts as success). It is hard to stop (child processes of the shell remain).
->   - Not chosen: also passing the target path in an environment variable (this was a way to pass it safely into a shell string; it became unnecessary once the shell was dropped).
-> - Leave connections from other PCs and smartphones for later: they need protection and certificates, so it starts with the same PC and SSH tunnels.
+>
+> No shell is used, so that a file name is never executed as a command. If a file with a name like `$(touch pwned).jpg` arrives, even quoting does not prevent it.
 
 ### 1.3 License
 
-- Foxonar is licensed under MIT OR Apache-2.0. Users can choose either one. The texts are in `LICENSE-MIT` and `LICENSE-APACHE` at the top of the repository.
-- The copyright notice is `Copyright (c) 2026 capypara20`.
-- Contributions (pull requests, etc.) are published under the same two licenses unless the contributor states otherwise.
+The license is MIT OR Apache-2.0, and users can choose either one. The texts are in `LICENSE-MIT` and `LICENSE-APACHE`. The copyright notice is `Copyright (c) 2026 capypara20`.
+
+Contributions are also published under the same two licenses unless the contributor states otherwise.
 
 ## 2. Overall structure
+
+This chapter decides what parts Foxonar is made of, how it starts, and how it stops.
 
 ### 2.1 Parts
 
@@ -74,7 +71,7 @@ flowchart LR
       run["firing and runs"]
       web["web server"]
     end
-    conf[("config file")]
+    conf[("config files")]
     logs[("detection log, run log, app log")]
     cli["CLI"]
     toast["desktop notification"]
@@ -87,21 +84,11 @@ flowchart LR
   coreBox -->|shows| toast
 ```
 
-| Part | Role |
-|---|---|
-| core | The resident program that watches the watched folders, detects changes, and handles firings and runs. It has no screen. It keeps running even when the Web UI is closed |
-| Web UI | The screen served by the web server inside the core. Opened in a browser to view and change the config and the logs |
-| CLI | The command for operating Foxonar from a terminal |
-| config file | The file that describes watched folders, triggers, jobs, and so on. Normally written from the Web UI; people may also edit it directly |
-| detection log | A record of each detected change |
-| run log | A record of each run |
-| app log | A record of what Foxonar itself does (starting, stopping, loading the config, errors, and so on) |
-| desktop notification | An OS notification (such as a toast notification on Windows). A different thing from a "notice" in the glossary. The user chooses what it reports |
-
-- `core` collides with Rust's built-in `core`, so in the code the crate name avoids it, for example `foxonar-core`.
+The core has no screen and keeps running even when the Web UI is closed.
 
 > **Reasons**
-> - No screen in the core; the screen is the Web UI: a native GUI (egui, etc.) and a web screen were compared. A native GUI opens no port, so it is the safer side, but it does not work on Linux without a screen and cannot be used from other PCs or smartphones. A web screen can be used from servers without a screen, and some day from other PCs too. In exchange, the web server needs protection (3.1).
+>
+> The screen is a web page rather than a native GUI so that it can also be used on servers without a screen. In exchange, the web server needs protection ([3.1 Connection and protection](#31-connection-and-protection)).
 
 ### 2.2 Flow
 
@@ -123,112 +110,112 @@ flowchart TD
   run -->|recorded| rlog[("run log")]
   run -.->|only when chosen| toast["desktop notification"]
   change -.->|when detected (only when chosen)| toast
-  match -.->|even if it matches, a change made by Foxonar itself (the original trigger)| rlog
+  match -.->|even if it matches, a change made by Foxonar itself (the original trigger) or a delete made by a run| rlog
 ```
 
-- Logs and desktop notifications are not written to directly. Foxonar emits "notices" (as in the glossary), and each of them subscribes.
-- Changes that did not match any trigger are still recorded in the detection log.
-- A change that matched a trigger waits in the pending table for writing to finish and for any firing on the same path to finish, and then fires (5.9).
-- Narrowing by the folder conditions happens before debounce (5.5).
-- Changes come from three sources: os events, differences found by a rescan (5.2), and items created from the known state (5.6). All of them are narrowed by the folder conditions and go through debounce to become changes.
-- When an overflow happens, one row saying "something was missed here" is recorded in the detection log (7.1).
-- When something matched a trigger but did not fire (a change made by Foxonar itself; created and then deleted; no longer matching after the pending table merged it again; no longer matching after the config was reloaded while waiting in the pending table; the watched folder was lost while waiting in the pending table — 5.7, 5.9, 4.2, 5.11), an "ignored" row is recorded in the run log (7.2).
+Changes come from three sources: os events, differences found by a rescan, and items created from the known state. They all take the same route, so those for the same path are merged into one change. Changes that did not match any trigger are still recorded in the detection log.
 
-> **Reasons**
-> - All three sources go through debounce: when a folder is copied in, it would be wrong for the create made by reading inside the folder and the Created for the same path from the OS to become two separate rows (it was created only once). Everything goes through debounce so that the same path is merged into one.
+Nothing writes to the logs or desktop notifications directly. The core emits "notices", and each of them receives those.
 
 ### 2.3 How it starts
 
-- You can choose between starting as the user at login (for desktops) and starting as an OS service (for servers).
-- Even as a service, you can decide which user it runs as.
-- Notes about services:
-  - Windows services run in "session 0", so they cannot show a screen or desktop notifications.
-  - By default, Windows services run with strong permissions (LocalSystem). Exec steps also execute with those permissions.
-  - Drive letters (`Z:`, etc.) are assigned per login, so services cannot see them. Write shared folders as UNC paths (`\\server\share`).
+You can choose between starting at login (for desktops) and starting as an OS service (for servers). A service can also be given the user it runs as.
+
+Windows services come with these cautions.
+
+- They run in "session 0", so they can show neither a screen nor desktop notifications.
+- By default they run with strong privileges (LocalSystem), and so do the programs they start.
+- They cannot see drive letters such as `Z:`. Write shared folders in the form `\\server\share`.
 
 ### 2.4 Preventing double start
 
-- Only one core can use the same config file. Cores with different config files may run at the same time.
-  - Examples of running more than one core: executing with different users' permissions; keeping one going even if the other stops.
-  - Workers execute concurrently even inside one core, so one core is enough if the only goal is spreading the load.
-- This "preventing double start" is different from the glossary's "lock" (the mark meaning "a firing is in progress on this path"). To avoid confusion, it is not called a "lock".
-- If cores with different config files watch the same watched folder (or overlapping places), Foxonar does not notice. Runs from both cores execute for the same path. A lock is a mark inside one core only, so it is not shared with other cores. This is the user's responsibility, and it will be written in the user documentation.
-  - Example: core 1 moves a file in `C:\in` to `D:\done`, and core 2 uploads the same file. If the move finishes first, the upload fails with "file not found".
+Only one core can run with the same `foxonar.toml`. With different config files, any number can run, for example to separate user privileges.
+
+Foxonar does not notice when separate cores watch the same folder, and the jobs of both are executed. For example, if core 1 moves a file, core 2, which was about to upload the same file, fails with "file not found". This is the user's responsibility, and will be described in the user guide.
+
+Preventing double start is different from the "lock" in the glossary, which is a mark meaning "a firing is in progress on this path".
 
 ### 2.5 Stopping the core
 
-- When it stops: stopping from the Web UI or the CLI, stopping as a service, restarting the PC, and so on.
-- No new firing is started.
-- Runs that were fired but have not started yet (runs waiting for the concurrency limit or for their dependencies) are also not started during the grace period. Even if a slot frees up or a dependency succeeds, they keep waiting, and continue from where they left off at the next start.
-- Runs that are executing are waited for, only for the decided grace period. When the grace period has passed, the executing step is stopped, and that run is recorded as "interrupted".
-  - How steps are stopped is in 6.5. For an exec step, the child process and the processes the child started without detaching are stopped. Detached processes are not stopped (6.3).
-  - Even if a run is stopped in the middle of a step, the remaining steps do not execute (6.1). For example, in a job that "converts and then deletes the original file", stopping during the conversion does not delete the original.
-- What has not started yet (pending table rows, and runs waiting for the concurrency limit or for dependencies) is not thrown away. It is kept in SQLite, and continues from where it left off at the next start.
-  - A pending table row is written to the same SQLite as the detection log and the run log when it is put in the pending table.
-  - A run that was fired but has not started is written to the run log as a row with the result "waiting" when it fires (7.2).
-  - A run executes with the config as of when it fired (4.2), so when it fires, the config at that time is kept in SQLite for every run. It is used both when a run that has not started continues from where it left off, and when an interrupted run is retried at the next start (6.6).
-- Whether an interrupted run is retried automatically at the next start can be chosen per job (6.6).
+When a signal to stop arrives (from the Web UI, the CLI, stopping the service, restarting the PC, and so on), each state is handled as follows.
+
+| State at that time | What happens |
+|---|---|
+| A run that is executing | Waits for it to finish, but only for a set grace period. After that, stops it and records the result as "interrupted" |
+| A run that has fired but not started | Not started, even if there is room during the grace period. Continues at the next start |
+| A path waiting in the pending table | Not fired. Continues waiting at the next start |
+
+Anything that has not started is written to SQLite immediately, when it enters the pending table and when it fires. It therefore remains even if the core crashes. The contents of the jobs at the time of firing are also kept in SQLite, so that after the next start they execute with the config they were fired with.
+
+Each job can choose whether an interrupted run is retried automatically ([7.6 Retrying](#76-retrying)). How to stop is described in [7.5 How steps are stopped](#75-how-steps-are-stopped).
 
 > **Reasons**
-> - Do not start waiting runs during the grace period: they might be stopped at the end of the grace period.
-> - Wait only for a decided grace period: waiting until everything finishes means it never stops if there is a long job (such as a 10-minute conversion). When the PC restarts, the OS only waits for a limited time (Windows services usually a few seconds to 20 seconds; systemd on Linux 90 seconds by default).
-> - Do not throw away what has not started: the known state is updated every time something is detected (5.2), so if it were thrown away, even the rescan at the next start would not pick it up, and the job would never execute.
-> - Write pending table rows to SQLite: so that they remain even if the core crashes.
+>
+> The grace period is limited because the OS waits only for a limited time when the PC restarts. Windows services usually get a few seconds to 20 seconds, and systemd on Linux waits 90 seconds by default.
+>
+> Waiting items are not thrown away, because their jobs would then never be executed. The known state is already updated when a change is detected, so a rescan would not find them either.
 
 ## 3. Web UI
 
+This chapter decides how to connect to the screen that opens in a browser, and what it can do.
+
 ### 3.1 Connection and protection
 
-- Served by the web server inside the core.
-- By default, only connections from the same PC (`127.0.0.1`) are accepted.
-- A token is always required, both for connections from the same PC and through an SSH tunnel.
-- HTTPS: when listening on `127.0.0.1`, HTTP is also allowed. When listening on any other address, only HTTPS is allowed.
-  - From the core's point of view, both connections from the same PC and connections through an SSH tunnel come from `127.0.0.1`.
-- On a server without a screen, open it from a browser on your own machine through an SSH tunnel. Example: `ssh -L 8400:localhost:8400 user@server` (the port number is an example).
-- Connections from other PCs and smartphones will be added later. HTTPS will be required then.
+The Web UI is served by the web server inside the core. By default it accepts connections only from the same PC (`127.0.0.1`). A token is always required, even from the same PC.
+
+HTTP is allowed when listening on `127.0.0.1`. On any other address, only HTTPS is used.
+
+On a server without a screen, use an SSH tunnel, such as `ssh -L 8400:localhost:8400 user@server` (the port number is tentative). To the core, it looks like a connection from `127.0.0.1`.
 
 > **Reasons**
-> - Protection is needed: being able to change the config from the Web UI means being able to make it execute programs.
-> - Always require a token: if other users also use the same PC, they can connect to `127.0.0.1` too. There are also attacks where another site opened in the browser sends requests to localhost (CSRF, DNS rebinding), so "listening only on localhost" is not enough.
-> - Allow HTTP on `127.0.0.1`: Forcing HTTPS was also considered, but connections inside the same PC never leave the PC, and SSH tunnels are already encrypted. Browsers warn about self-made certificates, and public certificate authorities do not issue certificates for `localhost`. HTTPS would add almost no protection, only the trouble of warnings. The risks of localhost are handled by the token and similar measures.
+>
+> A token is required even on the same PC because anyone who can change the config can execute any program. Other users of the same PC, and malicious sites opened in a browser, can also connect to localhost.
+>
+> HTTP is allowed on `127.0.0.1` because the traffic does not leave the PC. An SSH tunnel is already encrypted. HTTPS would only add the trouble of certificate warnings.
 
 ### 3.2 What it can do
 
-- View and change the config.
-- View the detection log, the run log, and the app log. Follow the detection log and the run log by ID (7.2).
-- Logs are normally viewed in the Web UI. The log files are meant to be opened only when something goes wrong.
+The Web UI can view and change the config. It also shows the detection log, the run log, and the app log, and lets you follow changes and runs in both directions ([8.2 Columns and IDs](#82-columns-and-ids)).
+
+Logs are normally viewed in the Web UI. Opening the log files directly is only for when something goes wrong.
 
 ## 4. Config file
 
+This chapter decides what to write in the config files, how, and when they are loaded.
+
 ### 4.1 Format and who writes it
 
-- The config is normally written from the Web UI. People may also edit the config file directly.
-- So it must be readable by people. The format is TOML.
-- Notes:
-  - If a person edits the file directly while it is open in the Web UI, and the Web UI then saves its old contents, the person's edits are lost.
-  - Saving from the Web UI may lose comments and ordering written by people.
-- When saving from the Web UI, Foxonar first checks whether the config file has changed since it was opened. If it has, it does not save, and reports "The file has been changed since you opened it. Reload it, then make your changes again." The same applies when the Web UI is open in two tabs and both save.
+The format is TOML. The config is normally written from the Web UI, but people may also edit it directly. It is split into the following two files in the same folder. How to write them is in [4.5 Shape of the config files](#45-shape-of-the-config-files).
+
+| File | What to write |
+|---|---|
+| `foxonar.toml` | Global settings, watched folders |
+| `hooks.toml` | Triggers, jobs |
+
+If either config file has been rewritten after it was opened in the Web UI, the Web UI does not save, and says that it was rewritten after it was opened, and to reload it and make the change again. The same applies when it is open in two tabs.
+
+Saving from the Web UI can remove comments and the ordering that people wrote.
 
 > **Reasons**
-> - TOML: comments can be written, and it is the same format as Rust's `Cargo.toml`.
+>
+> The config is split in two because triggers and jobs are often added together, while watched folders rarely change. It also separates what differs between PCs (the folder paths).
 
 ### 4.2 Reloading
 
-- When the core notices that the config file has changed, it reloads it automatically. It is reloaded the same way whether it was saved from the Web UI or edited directly by a person. There is no pause button.
-- Each reload is written to the app log with the time (7.2).
-- After reloading, the new config is used from the first firing onward. Runs that fired earlier are not stopped; they execute to the end with the config as of when they fired. Runs connected by dependencies also execute with that same config.
-  - Inside the core, this is done by giving each firing the config as of when it fired.
-  - A path waiting in the pending table has not fired yet. If the config is reloaded while it waits, whether it matches a trigger is checked again with the config at the time it fires (when it leaves the pending table). If the trigger is gone, it does not fire.
-    - When the trigger is gone, or has changed and no longer matches, it is an ignore, and an "ignored" row is written to the run log (with a reason such as "after reloading the config, the trigger was gone". 7.2).
-- Config load failures: a TOML syntax error, a missing required item (5.2), pointing to an ID that does not exist, and so on.
-  - If reloading fails while running, the broken config is not used, and Foxonar keeps running with the previous config. The app log and the Web UI report that loading failed (which line, and what is wrong) and that the previous config is still in use.
-  - If loading fails at startup, Foxonar does not start. It writes the reason to the app log and exits. The Web UI is also inside the core, so fix the config file directly.
-  - Note: if reloading fails while running and Foxonar is stopped without fixing it (a PC restart, etc.), it will not start the next time.
+When either config file is rewritten, the core automatically reloads both, and writes to the app log that it did so. There is no pause button.
 
-> **Reasons**
-> - Do not start if loading fails at startup.
->   - Not chosen: start with the last config that loaded correctly.
-> - Do not write a config version: a version for the config file is not needed, but reloads should be in the log.
+The new config is used from the next firing. Runs that have already fired, including those that follow by dependency, execute to the end with the config they were fired with. Paths waiting in the pending table have not fired yet, so they are checked again with the new config when they are about to fire. If they no longer match, they are [ignored](#6-firing).
+
+When the config cannot be loaded, the following happens.
+
+| When | What happens |
+|---|---|
+| While running | Keeps running with the previous config. The app log and the Web UI tell what is wrong and on which line |
+| At startup | Does not start. Writes the reason to the app log and exits |
+
+Loading fails when there is a TOML mistake, a required item is missing, an ID that does not exist is referenced, there is an unknown key, and so on. For example, it fails if `hooks.toml` has `target_folder_id = "scans"` but `foxonar.toml` does not have `scans` yet. Once `scans` is written and saved, the new config takes effect. It is not a failure when only the watched folder itself is missing ([5.8 When a watched folder is lost](#58-when-a-watched-folder-is-lost)).
+
+If the core is stopped without fixing a failure that happened while running, it does not start the next time. The Web UI cannot be opened either, so the config file has to be fixed directly.
 
 ### 4.3 How the config parts connect
 
@@ -236,522 +223,613 @@ flowchart TD
 flowchart TD
   trigger["trigger<br>ID, name, kinds of change, match target and depth, filter, dependencies"] -->|"points to one by ID"| folder["watched folder<br>ID, path, watch depth, folder conditions"]
   trigger -->|"points to one or more by ID (jobs can be reused)"| job["job<br>ID, name, per-job limit"]
-  job -->|"inside, one or more, in order"| step["step<br>copy, move, delete, exec"]
+  job -->|"contains one or more, in order"| step["step<br>copy, move, delete, exec"]
 ```
 
-- The diagram shows only the main items. There are others, such as the debounce time per watched folder (5.4), the interval for checking whether writing has finished (5.9), how to handle what happened while stopped and what to do when there is no known state (5.2), overwriting per step (4.4), success exit codes (6.3), time limits per step and per job (6.4), and, per job, whether to retry interrupted runs automatically (6.6).
-- Watched folders, triggers, and jobs each have an ID. The jobs a trigger starts, and the jobs it depends on, are also pointed to by ID.
-- Triggers are written outside the watched folders, and point to a watched folder by ID.
-- A trigger watches exactly one watched folder. A watched folder can be pointed to by zero or more triggers. A watched folder without triggers may be written.
-- One trigger can list multiple kinds of change (create and modify, etc.).
-- One trigger can list multiple jobs. Dependencies between jobs are also written in the trigger (6.1).
-- A watched folder has a "watch depth" written as a number. The items directly inside count as level 1; if it is not written, there is no limit. Changes deeper than this are not detected.
-- A trigger can have a match target (files, folders, or both) and a "match depth" (a number; if not written, everything down to the watch depth). The name pattern of a filter is applied only to the name.
-- To use the same job in another watched folder, write a separate trigger that points to the same job.
+The diagram shows only the main items. The following can also be written.
+
+| Where | Items |
+|---|---|
+| Watched folder | Debounce time, interval for checking whether writing has finished, [what to do about what happened while stopped](#57-while-stopped-and-the-known-state), [what to do when there is no known state](#57-while-stopped-and-the-known-state) |
+| Job | Time limit, whether to retry an interrupted run automatically |
+| Step | Time limit, whether to overwrite (copy and move), exit codes that count as success (exec) |
+
+#### IDs and names
+
+Watched folders, triggers, and jobs each have an ID. The user writes it with letters, digits, `-`, and `_` (e.g. `inbox`), and it only has to be unique within the same kind. Changing the ID of a watched folder makes it a different watched folder.
+
+Apart from the ID, a readable name (e.g. "Inbox") can be written. It is for display on the screen and in the logs, and can be changed at any time. Without it, the ID is shown.
+
+#### Triggers
+
+One trigger watches only one watched folder. To use the same job for another watched folder, write a separate trigger that points to the same job. A trigger can list any number of kinds of change and jobs.
+
+You can also choose the match target (files, folders, or both) and the match depth. Without a match depth, it reacts all the way down to the watch depth.
+
+A watched folder may have no trigger. In that case only the detection log is kept.
+
+#### Watch depth
+
+The watch depth is a number that must be written for each watched folder. The items directly inside count as level 1, and 0 means no limit. Changes deeper than this are not detected.
+
+#### Filter
+
+A filter is applied only to the name of a file or folder. The rest of the path is not looked at.
+
+It is written either as a glob (`*.jpg`, `{*.jpg,*.png}`, `scan_??.pdf`) or as a regular expression (`^IMG_\d{4}`). A glob must match the whole name, while a regular expression may match part of the name.
+
+Upper and lower case are not distinguished on Windows, but are on Linux. The same config can therefore give different results depending on the OS.
 
 > **Reasons**
-> - Write triggers outside, pointing by ID: the config can be normalized. Jobs are also pointed to by ID, so the shape is consistent. The structure becomes a little complex, but if it is normalized, this shape is the best.
-> - Only one watched folder: to use several kinds of change, listing them in one trigger is enough. Using the same job in several watched folders is rare, and when needed, separate triggers can point to the same job.
-> - Allow watched folders without triggers: sometimes you want the detection log even without jobs (1.1).
-> - Allow multiple jobs: if it were limited to one, starting another job under the same conditions would mean writing two triggers with the same conditions.
-> - Write depth as a number: more intuitive than patterns like `**`.
-> - Give triggers a match depth too: if it were only on the watched folder, you would have to create two watched folders with different depths at the same place, and each change would be recorded twice in the detection log.
+>
+> IDs and names are separate because, if the name were the ID, just changing the name would make it a different watched folder. Jobs could then be executed again for every file inside.
 
 ### 4.4 Steps
 
-- There are three built-in steps: copy, move, and delete. External programs are started with exec.
-- Renaming within the same folder can be done with move.
-- "Create a folder" is not a separate step. Copy and move can say whether to "create the destination folder if it does not exist".
-- For copy and move, each step can choose whether to overwrite when the destination already has the same name. If it does not overwrite, that step fails (and the remaining steps stop. 6.1).
-- Delete removes immediately. It does not use the recycle bin.
-  - If you do not want things to disappear, use move instead of delete to move them to a holding folder.
-- The program of an exec step can be written as a full path or as a name looked up in PATH. Environment variables can also be written in the path.
-  - Note: the PATH of the resident core can differ from the PATH in a terminal (for example, when started from a Windows service or from systemd). "It works in the terminal but not when resident" is a common problem.
-- `.bat` and `.cmd` can be started as they are. For `.ps1`, give `powershell` (or `pwsh`) as the program, with the arguments `-File script ${path}`.
+| Step | Rules |
+|---|---|
+| Copy, move | Each step chooses whether to overwrite when the destination already has the same name. If it does not overwrite, it fails. "Create the destination folder if it does not exist" can also be written. Renaming within the same folder is done with move |
+| Delete | Deletes immediately, without using the recycle bin. To keep the file, move it somewhere else instead |
+| Exec | The program is written as a full path or as a name looked up in PATH. The path can contain environment variables |
+
+`.bat` and `.cmd` files can be started as they are. For `.ps1`, write `powershell` (or `pwsh`) as the program and `-File script ${path}` as the arguments.
+
+The PATH of the resident core can differ from the PATH in a terminal. "It works in the terminal but not when resident" is therefore a common problem.
+
+#### Placeholders
+
+Where `${path}` or the like is written, it is replaced with a value for each run. The following table shows the values when the watched folder is `C:\in`, the file that arrived is `C:\in\photos\cat.jpg`, and it was detected at 2026-10-25 23:59:10.
+
+| Placeholder | Value | Example of use |
+|---|---|---|
+| `${path}` | `C:\in\photos\cat.jpg` | Pass the target path to a program |
+| `${dir}` | `C:\in\photos` | Write the result in the same folder (`${dir}\thumb_${name}`) |
+| `${name}` | `cat.jpg` | Report only the name |
+| `${stem}` | `cat` | Write out with another extension (`${stem}.webp`) |
+| `${ext}` | `jpg` (without the dot; empty if there is no extension) | Write to different places by extension |
+| `${rel}` | `photos\cat.jpg` (relative to the watched folder) | Copy while keeping the subfolder structure |
+| `${old_path}` | The old path (only for renames and moves) | Delete what had the old name |
+| `${date}` | `2026-10-25` | Move into a folder for each day of arrival (`D:\archive\${date}\${name}`) |
+| `${time}` | `23-59-10` (`-` instead of `:`, which Windows does not allow) | Add the time to a name to keep it unique |
+| `${env:NAME}` | The value of the environment variable `NAME` | `${env:USERPROFILE}`, etc. |
+
+`${date}` and `${time}` are when the change was detected (local clock), not when the run started. Even if it waits and executes the next day, they keep the day of arrival. When changes were merged in the pending table, the date and time of the last change is used.
 
 > **Reasons**
-> - No separate step for creating folders: separate steps are added once the situations that need them are clear.
-> - Drop the recycle bin: the crate for moving to the recycle bin (`trash`) returned success on a Windows network location but deleted the file without putting it in the recycle bin (experiment on 2026-10-21). "Fail where the recycle bin cannot be used" cannot be built as it is. There were other concerns too: a service would put files in another user's recycle bin, and on a server without a screen they would keep piling up. It is hard by design, so it was dropped.
->   - Not chosen: allow the recycle bin only on local drives, checking the drive type before deleting.
-> - Allow `.bat` and `.cmd`: Windows internally starts cmd and passes them to it, so by design it is the same as going through a shell. However, since Rust 1.77.2 the standard library escapes arguments for cmd and returns an error for arguments it cannot make safe (the fix for CVE-2024-24576). It may fail on files with unusual names, but no unintended command is executed. If they were forbidden, people who want them would write `cmd /C ...`, which is outside this protection, so it would actually be more dangerous.
+>
+> The recycle bin is not used because, on a network location, the crate for it returned "success" while actually deleting the file (experiment on 2026-10-21).
+>
+> `.bat` is allowed because Rust's standard library protects against it by returning an error for dangerous arguments (since 1.77.2). If it were forbidden, users would write `cmd /C`, which is not protected.
+
+### 4.5 Shape of the config files
+
+At startup, `foxonar.toml` is specified. `hooks.toml` is read from the same folder.
+
+```toml
+# foxonar.toml
+[[folder]]
+id = "inbox"
+name = "Inbox"
+path = 'C:\in'
+max_depth = 0      # 0 means no limit
+```
+
+```toml
+# hooks.toml
+[[trigger]]
+id = "photos"
+name = "When a photo arrives"
+target_folder_id = "inbox"    # a watched folder in foxonar.toml
+changes = ["create", "rename"]
+filter = { glob = "*.jpg" }
+jobs = ["thumbnail"]          # jobs below in this file
+
+[[job]]
+id = "thumbnail"
+name = "Thumbnail"
+steps = [
+  { exec = "magick", args = ['${path}', '-resize', '200x200', '${dir}\thumb_${name}'] },
+]
+```
+
+The minimal flow reads the following keys. The other keys will be decided when their features are built.
+
+| Where | Key | Contents | If not written |
+|---|---|---|---|
+| `[[folder]]` | `id`, `path` | ID, path of the watched folder | Failure |
+| | `max_depth` | Watch depth. 0 means no limit (the minimal flow only reads it and does not use it) | Failure |
+| `[[trigger]]` | `id`, `target_folder_id` | ID, ID of the watched folder | Failure |
+| | `changes` | Kinds of change. One or more of `create`, `modify`, `delete`, `rename`, and `move` | Failure |
+| | `jobs` | Job IDs. One or more | Failure |
+| | `filter` | Either `{ glob = "…" }` or `{ regex = "…" }` | No filter |
+| `[[job]]` | `id`, `steps` | ID, steps in order | Failure |
+| Step | `exec` | The program to start (the kind of step is the key itself) | Failure |
+| | `args` | Array of arguments | No arguments |
+| Watched folder, trigger, job | `name` | Readable name | The ID is shown |
+
+- The order written is the definition order. Writing the same ID twice for the same kind is a loading failure.
+- An unknown key is a loading failure, and Foxonar reports which key it is and on which line. This prevents jobs from being executed for every file because `filter` was mistyped as `fliter`.
+- `hooks.toml` may have no triggers and no jobs.
+- On Windows, a path in `'…'` (single quotes) can contain `\` as it is.
+- TOML 1.1 syntax is used, so line breaks are allowed inside `{ }`. Editors that do not support it may mark them.
 
 ## 5. Watching and detection
 
-### 5.1 Folder conditions
+This chapter covers everything from receiving os events to detecting them as changes and recording them in the detection log. What happens after a change matches a trigger is in [6. Firing](#6-firing).
 
-- For each watched folder, you can narrow down what is detected. Examples of conditions:
-  - Whether to include hidden files
-  - Whether to detect changes to files, to folders, or both
-  - Names and patterns
-- Narrowing happens in two places.
+### 5.1 How os events are received
+
+os events are received with the notify crate. However, with the API that notify uses on Windows (ReadDirectoryChangesW), neither overflows nor moves can be noticed. So notify is forked and changed to use the newer API (ReadDirectoryChangesExW).
+
+The minimal flow uses notify from crates.io as it is, and switches to the fork when Windows overflows and moves are built.
+
+```toml
+# Minimal flow
+notify = "8.2"
+# From when the Windows fixes are built
+notify = { git = "https://github.com/capypara20/notify", branch = "foxonar" }
+```
+
+The fork makes the following four changes. They will be sent upstream (notify-rs/notify), and Foxonar will return to upstream once they are merged.
+
+1. Switch to ReadDirectoryChangesExW.
+2. Pass the file ID and attributes of each os event to Foxonar. When a Deleted and a Created with the same file ID follow each other, they are paired up as a move. The attributes are used to tell whether a file is hidden.
+3. When the number of bytes received is 0, report it as an overflow.
+4. Do not silently stop watching when a watched folder disappears.
+
+Where the newer API cannot be used, such as on network locations, it falls back to the older API. Moves become "delete and create" there, so the app log and the Web UI say so when watching starts.
+
+On Linux, notify is used as it is. A Renamed across folders is treated as a move.
+
+> **Reasons**
+>
+> The need for the fork was confirmed by experiments on 2026-10-20 and 21. With notify as it is, only about 5,000 of 20,000 files were reported on Windows, with neither an overflow sign nor an error. With ReadDirectoryChangesExW, the Deleted and Created of a move had the same file ID (on local NTFS).
+>
+> Real SMB shares and USB sticks (FAT32) have not been checked yet. Whether the number of bytes becomes 0 when the newer API overflows has not been checked either.
+
+### 5.2 Folder conditions
+
+What is detected can be narrowed down for each watched folder. The conditions include whether to include hidden files, whether to look at files or folders, and name patterns.
+
+A trigger's filter can also narrow things down, but what is left out is treated differently.
 
 | Where it is narrowed | What is left out |
 |---|---|
 | Folder conditions | Not detected. Not recorded in the detection log either |
-| Trigger filter | Detected (recorded in the detection log), but does not fire |
+| Trigger filter | Recorded in the detection log, but does not fire |
 
-- What "hidden file" means differs by OS. On Windows it is a file attribute (the hidden attribute); on Linux it is a name that starts with `.`.
-- In a watched folder that does not include hidden files, deleting a hidden file is not detected either.
-  - On Windows, whether it was a hidden file is told by the attributes that come with the Deleted os event (5.12). In a watched folder that fell back to the older API because the newer one could not be used, the attributes after deletion cannot be checked, so a path that got a Deleted is detected if it is in the known state (or currently being debounced), and dropped if not. Hidden files are left out from the start, so they are not in the known state.
-  - Example: the hidden file `~$report.docx`, which exists only while Word has the document open, does not appear in the detection log even when it disappears after Word is closed.
-  - A file that becomes hidden later is treated as deleted, and a file that stops being hidden is treated as created. This is the same as moving in or out of the folder conditions by a rename or move (5.8).
-  - A Created whose path disappeared before its attributes could be checked is assumed not to be a hidden file, and is detected.
-- When a folder is left out by the folder conditions, all paths inside it are also left out, down to the end of the watch depth (the same as `.gitignore`).
-  - Example: if things named `.git` are left out, not only `.git\` but also `.git\index` and the contents of `.git\objects\` are not detected.
-  - When a folder comes in, the conditions are applied first. The inside of a folder that was left out is not rescanned (5.6).
+When a folder is left out by the folder conditions, everything inside it is left out too, all the way down. For example, leaving out `.git` means that `.git\index` is not detected either.
 
-> **Reasons**
-> - Narrow by watched folder: if every change were recorded in the detection log, Office temporary files (`~$…`) and files being downloaded such as `.crdownload` and `.part` would make it much larger.
-> - Do not detect deleting hidden files either: when the condition is "do not include hidden files", not detecting their deletion is the natural reading.
-> - A file that becomes hidden later is a delete: unless it is removed from the known state when it becomes hidden, a delete would appear later when it is deleted.
-> - Detect when unsure: this matches the choice to record even something that came only for a moment in the detection log (5.4).
+#### Hidden files
 
-### 5.2 While stopped, and the known state
+A hidden file is one with the hidden attribute on Windows, and one whose name starts with `.` on Linux.
 
-- What happened while the core was stopped can be handled differently for each watched folder. One of the following must be written (a config without it is a load failure).
-  - Rescan: rescan at startup, and treat the differences from the known state as changes.
-  - Remember only: handle only changes after startup. At startup, read the folder and update the known state to match its current state, but do not turn the differences into changes (this is not a rescan).
-- The known state is updated each time a change is detected, and remains after the core stops. While running, it is kept up to date regardless of the choice above.
-- For each path, the known state records whether it is a file or a folder, its size, and its modified time. A rescan compares these three and the path.
-  - Folders are compared only by whether they exist (their size and modified time are not compared). A folder's modified time changes when something inside it changes, but folder modifies are not created (5.6).
-  - A file that was overwritten while stopped is found as a modify, because its size or modified time changes.
-  - A file whose contents changed while its size and modified time stayed the same is not found.
-- Note: a rename or move while stopped cannot be traced from where to where just by comparing, so it looks like a delete and a create.
-- When there is no known state (the first start, or when a new watched folder is added to the config), how to handle the files already there can also be chosen per watched folder. This must also be written.
-  - Remember only: the existing files are only put into the known state, and nothing fires.
-  - Treat all as created: every existing path is treated as a create change (runs execute if they match a trigger). Use this to clean up files that have piled up.
-- When the path, the watch depth, or the folder conditions of a watched folder change, only the part whose visible range changed is handled again. This is the same at startup and when the config is reloaded while running.
-  - The part that became visible: handled the same as when there is no known state (remember only, or treat all as created).
-  - The part that is no longer visible: not turned into delete changes; it is removed from the known state (forgotten).
-- Differences found by the rescan after an overflow are also treated as changes, the same as the rescan at startup (they fire if they match a trigger).
-- After an overflow, the rescan is not done right away; it is done once, after things calm down.
-  - In the same way as debounce, the timer restarts from the last overflow or os event, and when nothing has arrived for a set time, the whole watched folder (down to the watch depth) is rescanned. However many overflows happen in the meantime, they are combined into one rescan.
-  - Even for a watched folder that never calms down (such as one where a log is constantly appended), the rescan is done once when a set time has passed since the first overflow, even if it has not calmed down.
-  - Example: three overflows happened while copying 20,000 files (10:00:00–10:03:00). The detection log has three overflow rows, and the rescan happens only once, around 10:03:05, after the copy finished and things calmed down.
-  - This is done regardless of how what happened while stopped is handled, because an overflow is something that happens after startup.
-  - When the OS does not say which watched folder overflowed, all watched folders are rescanned (inotify on Linux does not say where the overflow happened).
+In a watched folder that does not include hidden files, their deletion is not detected either. For example, `~$report.docx`, which exists only while a file is open in Word, does not appear in the detection log when it disappears. If a file later gets the hidden attribute, it is treated as a delete; if the attribute is removed, as a create.
 
-> **Reasons**
-> - One of them must be written: not writing it is not an option. Either choice greatly changes whether jobs execute, so the user chooses.
-> - Update the known state even with "remember only": the known state is also used while running (telling hidden-file deletes apart 5.1, the rescan after an overflow, and the paths inside a folder that disappeared 5.6). If it stayed old, the rescan after an overflow would even turn what happened while stopped into changes. Even when it is updated, the differences are not turned into changes, so the intent of "do nothing" is kept (the answer to the question "If it does nothing, why does it need to remember again?").
-> - Compare by size and modified time: files overwritten while stopped are found too (the same way rsync and Syncthing tell them apart). Remembering more would make it heavier, which should be avoided.
->   - Not chosen: file IDs (they could even tell renames while stopped apart, but they change every time on USB sticks and some network drives), content fingerprints (slow, because every file is read at each start).
-> - Handle only the part whose range changed: if it were compared with the known state as it is, just changing the path from `C:\in` to `D:\in` would make every file in `C:\in` look deleted, and delete triggers (such as also deleting from the backup) would fire. Redoing everything could execute runs again for every path after only a small change in the conditions.
-> - Differences after an overflow are also changes: to recover what was missed by the overflow.
-> - Only once, after things calm down: overflows happen when the system is busy, such as during a large copy. Rescanning right away at every overflow would read the whole folder again and again in the middle of a heavy copy. The same idea as debounce.
+On Windows, whether a file that disappeared was hidden is told from the attributes that come with the Deleted os event. These attributes do not come [where the older API is used](#51-how-os-events-are-received). There, it is detected if the file is in the known state or is being debounced, and otherwise discarded.
 
-### 5.3 Moves to and from outside the watched folder
+A file that disappeared right after it was created, before its attributes could be checked, is assumed not to be hidden and is detected.
 
-- A move coming in from outside the watched folder is treated as a create, and a move going out is treated as a delete.
-  - A move from watched folder A to watched folder B is a delete in A and a create in B.
-  - A move to or from a place deeper than the watch depth is treated the same as a move to or from outside.
-- When the folder that contains a path changes within the same watched folder, it is a move change (5.5, 5.6).
+### 5.3 How debounce merges
+
+Even saving a file once produces several os events. Debounce waits a little and merges them into one change.
+
+When merging, it looks only at **whether the file existed at the start and at the end**, for the same path. What happened in between is not looked at.
+
+| Start | End | Merged result | Example |
+|---|---|---|---|
+| Absent | Present | Create | Copying a large file |
+| Present | Present | Modify | Saving over a file; a save that deletes and recreates |
+| Present | Absent | Delete | Deleting; recreating and deleting right away |
+| Absent | Absent | Two changes, a create and a delete | A temporary file that came and disappeared right away |
+
+Only the last row keeps two changes, so that the detection log shows that the file was there, if only for a moment. No job is executed ([6.3 What waits in the pending table](#63-what-waits-in-the-pending-table)).
+
+The debounce time is counted again from the last os event. A gap longer than that makes a separate change. The debounce time can be set for each watched folder, and 0 means no merging.
+
+Renames and moves are not merged here ([5.4 How renames and moves are merged](#54-how-renames-and-moves-are-merged)).
+
+The kinds of os event are written Created, Changed, Deleted, and Renamed, so that they are not confused with the kinds of change.
+
+The automated tests check the following seven cases, to confirm that the result is the same however many times the file switches in between.
+
+| Start | Number of switches | End | Result |
+|---|---|---|---|
+| Present | 0 | Present | Modify |
+| Present | 1 | Absent | Delete |
+| Present | 2 | Present | Modify |
+| Present | 3 | Absent | Delete |
+| Absent | 1 | Present | Create |
+| Absent | 2 | Absent | Create and delete |
+| Absent | 3 | Present | Create |
 
 > **Reasons**
-> - Treat moves to and from outside as create and delete: from the watched folder's point of view, the file really did "come" or "go away", so this is natural, and it matches how the OS reports it.
+>
+> Without debounce, saving in Word can look like "delete and create" and set off a delete trigger. On Linux, copying 1 GB produces about 9,000 os events (experiment on 2026-10-20).
 
-### 5.4 How debounce merges
+### 5.4 How renames and moves are merged
 
-- A path has two states: "absent" and "present". Create is "absent → present", delete is "present → absent", and modify stays "present". Renames and moves are not merged here (5.5).
-- When several os events for the same path (other than those for renames and moves) arrive within the debounce time, they are merged into one. The result is decided by the first and last state.
-  - absent → present is a create, present → absent is a delete, present → present is a modify.
-  - However many times it switches in between, only the first and last state count. If the number of switches is odd, the last state is the opposite of the first; if it is even, the last state is the same as the first.
-- However, when both the first and the last state are "absent", they are not merged into one: both a create and a delete are kept.
-- The debounce time restarts from the last os event. While writing continues, it keeps waiting, so copying a large file becomes a single create. If the gap becomes longer than the debounce time, that is a boundary, and the parts are merged separately.
-- The debounce time can be set per watched folder. Setting it to 0 means no debounce (one os event is one change).
+Renames and moves are not merged with anything else and are kept as one change. They act as a boundary, and what comes before and after is debounced separately.
 
-| First | Switches | Last | Example | Merged result |
-|---|---|---|---|---|
-| present | 0 | present | Overwriting directly | One modify |
-| present | 1 | absent | Delete | One delete |
-| present | 2 | present | Deleting and creating again. Saving in Word and similar apps when the temporary file is left out by the folder conditions | One modify |
-| present | 3 | absent | Created again, then deleted right away | One delete |
-| absent | 1 | present | Copying a large file | One create |
-| absent | 2 | absent | A temporary file (came and disappeared right away) | Two: a create and a delete (recorded in the detection log). Even if they match a trigger, they cancel each other out in the pending table, so no run executes (5.9) |
-| absent | 3 | present | Came, and was created again right away | One create |
+However, when only one side, before or after, is left out by the folder conditions, it is not regarded as a rename. From outside to inside, it is treated as if a Created had arrived; from inside to outside, a Deleted. It is then merged with the other os events by debounce.
 
-- To avoid confusion with the kinds of change, os events are written with the names FileSystemWatcher uses (Created, Changed, Deleted, Renamed).
+When both the name and the containing folder change, it is one change that is "both a rename and a move". Both rename triggers and move triggers react to it.
 
-> **Reasons**
-> - Keep debounce: "no debounce at all" was also considered (simpler, reacts without waiting, and nothing the OS reported is lost). Dropping it causes problems:
->   - In a watched folder that leaves out temporary files, saving in Word gives a delete and a create, and delete triggers (such as also deleting from the backup) would fire.
->   - On Linux, copying a large file delivers an os event for every write (about 9,000 for 1 GB; experiment on 2026-10-20), so the detection log would get thousands of rows.
->   - Overwriting directly delivers Changed twice, so it would become two modifies.
->   - For cases where you want to detect each one separately, 0 can be chosen too.
-> - Keep two when both the first and last state are "absent": so that the detection log shows that a file came, even for a moment.
-> - Verified: with PowerShell's FileSystemWatcher (which uses ReadDirectoryChangesW on Windows), three ways of saving were reproduced (2026-10-19).
->   - Overwriting directly: the original path gets Changed twice (emptying the contents, then writing).
->   - Swapping with a temporary file (the same as Word): the original path never gets Changed. Only a Renamed from the original path to another name (present → absent) and a Renamed from the temporary file to the original path (absent → present) arrive. If the temporary file is left out by the folder conditions, this is one modify; if not, the renames and so on are seen as they are (5.5).
->   - Deleting and creating again: the original path gets Deleted, Created, and Changed. From the original path's point of view it is "present → absent → present", so it becomes one modify.
+Narrowing by the folder conditions happens before debounce. The result therefore depends on whether temporary files are left out by the conditions.
 
-### 5.5 How renames and moves are merged
-
-- The os events for renames and moves (Renamed, and on Windows, moves paired up by file ID; 5.12) are not merged with other os events. They are kept as one rename/move change, and act as a boundary. Created, Changed, and Deleted are merged by the "first and last state" of 5.4 separately before and after the boundary.
-  - Example: if a write comes right after a rename (within the debounce time), the result is one rename and one modify.
-- When both the name and the containing folder change, it is one change that is both a rename and a move. Both rename triggers and move triggers react to it.
-- A rename or move where one side is outside the folder conditions is treated as Created or Deleted (5.8), and merged by the "first and last state" of 5.4.
-- Narrowing by the folder conditions happens before debounce (at the os event stage), so that a Renamed with one side outside can be treated as Created or Deleted before merging.
-- Because of this, the merged result depends on the folder conditions.
-
-| What happened within the debounce time | A: temporary files not left out | B: temporary files (`*.tmp`, `~*`, etc.) left out by the folder conditions |
+| What happened | Temporary files not left out | Temporary files (`*.tmp`, `~*`, etc.) left out |
 |---|---|---|
-| Only renamed | One rename | One rename |
-| Renamed, then written right away | One rename and one modify | One rename and one modify |
-| Written under a temporary name `scan_01.tmp`, then renamed to `scan_01.pdf` | A create of `scan_01.tmp`, and one rename | One create of `scan_01.pdf` (a rename from outside to inside) |
-| Saving in Word and similar apps (swapping with a temporary file) | A create of the temporary file, two renames, and a delete of the temporary file | One modify of the original file (disappeared → appeared) |
-| Renamed twice in a row (a → b → c) | Two renames | Two renames |
-| Moved to another subfolder (`a.txt` → `sub\a.txt`) | One move | One move |
-| Renamed and moved to another subfolder (`a.txt` → `sub\b.txt`) | One rename/move (both a rename and a move) | One rename/move |
-| Copying a large file | One create | One create |
+| Renamed | Rename | Same |
+| Renamed, then written to right away | Rename and modify | Same |
+| Renamed twice in a row | Two renames | Same |
+| Moved to another subfolder | Move | Same |
+| Renamed and moved to another subfolder | One rename/move | Same |
+| Written as `scan_01.tmp`, then changed to `scan_01.pdf` | Create of `scan_01.tmp`, and a rename | Create of `scan_01.pdf` |
+| Saved in Word and the like (swapped with a temporary file) | Create of the temporary file, two renames, delete of the temporary file | Modify of the original file |
 
-- Guidelines for writing triggers:
-  - To wait for downloads or scans: list both create and rename as kinds of change (A catches it as a rename, B as a create).
-  - To catch saves: modify and rename for A; modify for B.
-- A trigger filter does not affect detection. It only decides, after detection, whether that trigger fires, so the table above does not change with trigger filters.
-- There is no per-watched-folder setting for whether to tell moves apart. You choose by whether a trigger lists "move".
+There is no setting for whether to tell moves apart. Write "move" in the triggers that should react.
+
+As a guide, write the following kinds of change in a trigger.
+
+| What you want to do | Not left out | Left out |
+|---|---|---|
+| Wait for downloads and scans to arrive | Create and rename | Create |
+| Catch saves | Modify and rename | Modify |
 
 > **Reasons**
-> - Renames and moves are boundaries: a rename should be caught as a rename. A rename and a modify that happen together are better kept separate, so that the jobs after them can be configured precisely.
->   - Not chosen: treat it as a rename only when the original path is "present → absent" and the new path is "absent → present", and count everything else by "first and last state". A file written under a temporary name and renamed right away would be a create, and saving in Word would be a modify, splitting the rules by case. It is better to be fully consistent.
-> - Keep moves separate from renames: moving to a subfolder does not change the name (Linux, which calls it a rename, is closer to a false detection. A rename does not fit into the three kinds of create, modify, and delete, so it is better to add a kind). If it were called delete + create, just moving a file would fire create and delete triggers (example: `inbox\report.pdf` → `inbox\done\report.pdf` would execute the thumbnail job and the cloud delete).
->   - Not chosen: call it delete + create (easy to build, but changing it to a move later would change how existing triggers behave); call it a rename (the name did not change).
-> - When the name also changes, both apply: both rename triggers and move triggers should react.
->   - Not chosen: make it only a move; make it only a rename.
-> - Verified (2026-10-21): when a file is moved to another subfolder inside a watched folder, Windows reports Deleted + Created (+ a Changed for the destination folder), and Linux reports Renamed. On Windows too, the newer API lets them be paired up by file ID (5.12).
+>
+> A move is not treated as "delete and create", because just tidying up folders would then set off create and delete triggers.
+
+### 5.5 Moves to and from outside the watched folder
+
+What comes in from outside the watched folder is treated as a create, and what goes out as a delete. The same applies to moves to and from places deeper than the watch depth. Moving something from watched folder A to B is therefore a delete in A and a create in B.
+
+Moving something to another folder within the same watched folder is a "move".
 
 ### 5.6 Folder changes
 
-- Not only files but also folders come into a watched folder. When a whole folder comes in or disappears, in addition to the change of the folder itself, the same change (create or delete) is treated as having happened to each path inside it (files and folders, down to the watch depth).
-  - When it comes in: the inside of the folder is rescanned, and the paths found are treated as creates. Even if it is read in the middle of a copy, the create found by reading and the Created for the same path from the OS are merged into one by debounce (2.2).
-  - When it disappears: its contents can no longer be seen, so deletes for the paths inside are created from the known state.
-- When a folder is renamed, it is only one rename of the folder. No renames are created for the paths inside; only the paths in the known state are rewritten.
-  - So the result is different from moving the files inside to another folder one by one (which gives a move for each file).
-- When a folder moves to another folder within the same watched folder, it is also only one move of the folder. No moves are created for the paths inside; only the paths in the known state are rewritten.
-- Folder modifies are not created. On Windows, when something happens inside a folder, a Changed for the folder itself arrives, but it is used only to see hidden attributes coming and going (5.1), and is not turned into a change.
-- In detection, the folder and each path inside it are separate changes. Which ones to react to is chosen by the trigger's "match target" and "match depth" (4.3).
-- Example: in the watched folder `C:\watch` (no limit on the watch depth), `hoge\` came in together with its contents.
+| What happened | Changes detected |
+|---|---|
+| A whole folder came in | A create for the folder and for each path inside it (found by rescanning the inside) |
+| A whole folder disappeared | A delete for the folder and for each path inside it (created from the known state) |
+| A folder was renamed or moved | Only one rename or move, for the folder. For the paths inside, the known state is rewritten and no changes are produced |
+| Something changed inside a folder | No "modify" for the folder itself (the Changed that Windows sends is used only to see whether the hidden attribute changed) |
 
-```
-C:\watch
-  hoge\          folder at level 1
-    test.txt     file at level 2
-    sub\         folder at level 2
-      a.txt      file at level 3
-```
+The paths inside are detected down to the watch depth. What to react to is chosen with the trigger's match target and match depth. For example, when `hoge\` comes in with its contents, in a watched folder with no limit on the watch depth, the result is as follows.
 
-| Detected change | Trigger F: folders, create, match depth 1 | Trigger T: files, create, `*.txt` |
+| Change detected | Trigger F: folder, create, depth 1 | Trigger T: file, create, `*.txt` |
 |---|---|---|
-| Create of `hoge\` | Reacts | Does not react (folder) |
-| Create of `hoge\test.txt` | Does not react (file) | Reacts |
-| Create of `hoge\sub\` | Does not react (level 2) | Does not react (folder) |
-| Create of `hoge\sub\a.txt` | Does not react (file) | Reacts |
+| Create of `hoge\` (level 1) | Reacts | |
+| Create of `hoge\test.txt` (level 2) | | Reacts |
+| Create of `hoge\sub\` (level 2) | | |
+| Create of `hoge\sub\a.txt` (level 3) | | Reacts |
 
-- Notes:
-  - With many files inside, the amount to remember and the time to read the inside grow. The changes of the paths inside may also become a large number of runs at once (kept down by the concurrency limit).
-  - On Windows, the OS can only watch "that folder only" or "all depths". If the watch depth is cut off partway, os events from deeper places still arrive, and Foxonar drops them. On Linux, each folder is watched separately, so nothing deeper than the watch depth is watched.
+If there are many files inside, a large number of runs can be started at once. The concurrency limits keep this down.
 
-> **Reasons**
-> - Extend a folder coming in or going out to the paths inside: for moving a whole folder or deleting it to the recycle bin, the OS reports nothing about the paths inside. For copying or Shift+Delete, it reports them one by one. Left as is, the same action would execute jobs or not depending on how it was done. The result is made the same either way (the same idea of consistency as 5.5).
->   - Where it started: folders also come into watched folders. In cat-watcher too, with triggers that targeted folders, it was confusing whether to separate the create of a folder from the creates of the files inside it.
->   - The concern "isn't it difficult?": when it comes in, the inside is read with the same mechanism as a rescan, and when it disappears, the deletes are created from the known state, so little new machinery is needed. Facebook's Watchman also remembers contents and reports them one by one.
-> - A folder rename is only one: only the name changed; the names of the files inside did not. Renaming `C:\Program` to `C:\Program2` and getting a rename for everything under it would be too much.
-> - Do not create folder modifies: Windows delivers a Changed for the folder every time something happens inside it, and Linux does not (experiment on 2026-10-21). Using them as they are would make the behavior differ by OS. Even when folders are watched, there is almost no situation where detecting their modifies is useful. If "a change inside the folder" is wanted later, Foxonar can build it from the changes of the paths directly inside.
-
-### 5.7 Changes made by Foxonar itself
-
-- For a change made by a run, the trigger that the run came from does not fire. Other triggers may fire (example: a job of a trigger on the watched folder `inbox` moves a file to the watched folder `work`, and a job of a trigger on `work` does the rest).
-  - This is an ignore. It is emitted as a notice with the reason "a change made by Foxonar itself". An "ignored" row is written to the run log for each job that would have executed (7.2).
-- Loops that go around several triggers (trigger X → Y → X) come from how the config is set up, so they are the user's responsibility.
-- Changes made by a run can be told apart only for the paths written by built-in steps (copy, move, delete). What a program started by an exec step writes cannot be told apart, because os events do not include "who wrote it". This is also the user's responsibility.
-- Changes to Foxonar's own files (the app log, SQLite, and so on) are not detected, even if they are inside a watched folder.
+Windows can watch either only the items directly inside or every depth. Foxonar discards the os events from places deeper than the watch depth.
 
 > **Reasons**
-> - Only the original trigger does not fire: this prevents a job from triggering itself forever. Hand-offs to other triggers (`inbox` → `work`) should still work.
+>
+> Changes are expanded to the paths inside so that the same jobs are executed however the folder was brought in. The OS says nothing about the paths inside when a whole folder is moved, but reports them one by one when it is copied.
 
-### 5.8 Renames, moves, and filters
+### 5.7 While stopped, and the known state
 
-- A trigger's filter, match target, and match depth are applied to the new path (matching the glossary's definition of a run: "the new path is the target path").
-  - Example: a trigger with match depth 1 does not react to moving `inbox\a.pdf` to `inbox\done\a.pdf` (level 2).
-- To wait for things that are written under another name (such as `photo.jpg.crdownload`) and then renamed, like browser downloads, list both "create" and "rename" as the trigger's kinds of change. If the temporary name is left out by the folder conditions, it is caught as a create; if not, as a rename (5.5).
-- A rename or move from outside the folder conditions to inside is treated as a create, and from inside to outside as a delete.
-  - Example: in a watched folder that leaves out `*.crdownload`, when `photo.jpg.crdownload` becomes `photo.jpg`, it is a create of `photo.jpg`. In this case it is caught as a create even without "rename" in the trigger.
+Foxonar remembers in SQLite what is in each watched folder. This is the "known state", and it remains after the core stops. It holds the path, whether it is a file or a folder, the size, and the modification time, and is updated each time something is detected.
+
+A rescan compares the known state with the current state. For folders, only whether they exist is compared. Two things cannot be found by comparing.
+
+- A rename or move while stopped looks like a delete and a create.
+- A file whose contents changed while its size and modification time stayed the same is not found.
+
+#### What the user chooses
+
+The following two make a big difference to whether jobs are executed, so they must be written for each watched folder. If they are not written, loading fails.
+
+| When | Choices |
+|---|---|
+| What happened while the core was stopped | **Rescan**: treat the differences as changes<br>**Remember only**: just remember the current state again, without making changes |
+| When there is no known state (a new watched folder, etc.) | **Treat everything as created**: jobs may be executed for the files that are already there<br>**Remember only**: just remember what is there now, without firing |
+
+#### When the settings of a watched folder change
+
+When the path, the watch depth, or the conditions change, only the part where the watched range changed is handled again. A part that newly comes into view is treated the same as when there is no known state. A part that goes out of view is just forgotten and does not become deletes. It works the same whether the change is made while running or while stopped.
+
+For example, changing the path from `C:\in` to `D:\in` does not produce deletes for the files in `C:\in`. Delete triggers such as "also delete from the cloud" therefore do not fire.
+
+#### After an overflow
+
+After an overflow, a row saying "something was missed here" is left in the detection log, and the whole watched folder is rescanned to recover. The differences found are treated as changes. This rescan is done even if "remember only" is chosen for what happened while stopped.
+
+A rescan is heavy, so it is done only once, after no os events have arrived for a while. For example, even if there are three overflows while copying 20,000 files, there is only one rescan, after the copying has settled down. If things never settle down, it is done once when a set time has passed since the first overflow.
+
+On Linux, it is not known which watched folder overflowed, so all of them are rescanned.
 
 > **Reasons**
-> - Apply to the new path: the target path of a run is the new path. For a delete the file no longer exists, and a rename or move spans two paths, so the target of a run is a "path", not a "file"; the new path is the target, and the old path is extra information. The way triggers are matched follows the same idea.
-> - Treat renames and moves across the folder conditions as create and delete: the same idea as treating a move in from outside as a create (5.3).
+>
+> Only the size and the modification time are compared because the other ways have problems. On USB sticks and some network drives, file IDs change every time. Reading the contents would make startup slow.
 
-### 5.9 What waits in the pending table
+### 5.8 When a watched folder is lost
+
+This section decides what happens when the watched folder itself is gone, because a USB stick was removed, the network was disconnected, the folder was renamed, and so on.
+
+#### How it is noticed
+
+Every few seconds, Foxonar checks whether the watched folder still exists and whether it is the same folder as before. It tells this from the number the OS gives to the folder (the file ID on Windows, the inode on Linux). It does not read the inside, so this is light. On Linux, it can also be noticed when the OS reports it.
+
+#### When it is lost
+
+Watching of that watched folder stops, and the others continue. The files inside do not become deletes, and the known state is kept.
+
+Rows in the pending table and runs that have not started are [ignored](#6-firing), with the reason "the watched folder was lost". Runs that are executing are not stopped.
+
+A "lost" row is left in the detection log, and the app log and the Web UI report it.
+
+#### When it appears again
+
+Watching starts again automatically, even if it has been replaced by a different folder.
+
+At that point the current contents are just remembered again, and the differences do not become changes. Files that were added or deleted while it was lost therefore do not show up as changes.
+
+An "appeared again" row is left in the detection log, and the app log and the Web UI report it.
+
+#### At startup
+
+| State at startup | What happens |
+|---|---|
+| The watched folder does not exist | Starts with it as lost. The other watched folders are watched as usual |
+| The same folder as before exists | Follows the user's choice for [what happened while stopped](#57-while-stopped-and-the-known-state) |
+| It has been replaced by a different folder | The same as "When it appears again" |
+| A new watched folder appears later | Follows the user's choice for [when there is no known state](#57-while-stopped-and-the-known-state) |
+
+For example, even if the USB stick is swapped while the core is stopped, the files on the previous stick do not become deletes. The "also delete from the cloud" trigger therefore does not fire.
+
+#### Things to know
+
+If a person deletes the watched folder and the OS reports Deleted for the files inside, those become delete changes.
+
+When a watched folder is renamed, for the few seconds until it is noticed, what happens at the new location arrives as os events for the original path. Most runs fired from these are ignored because "the target path does not exist".
+
+> **Reasons**
+>
+> Foxonar goes and checks the watched folder because Windows reports nothing when it is renamed (experiment on 2026-10-21).
+>
+> A lost folder does not produce deletes, because otherwise just removing a USB stick would set off delete triggers for every file on it.
+
+## 6. Firing
+
+This chapter covers everything from checking a detected change against the triggers to firing.
+
+"Ignored" here means that nothing fires, and that the reason is recorded in the run log, one row for each job that would have been executed. This way, the run log always shows why a job was not executed. The list of reasons is in [8.2 Columns and IDs](#82-columns-and-ids).
+
+### 6.1 Renames, moves, and filters
+
+A trigger's filter, match target, and match depth are applied to the new path. For example, a trigger with depth 1 does not react when `inbox\a.pdf` is moved to `inbox\done\a.pdf` (level 2).
+
+When a name changes from outside the folder conditions to inside, it is treated as a create; from inside to outside, as a delete. The same applies to moves. For example, if `*.crdownload` is left out, then when a download finishes and `photo.jpg.crdownload` becomes `photo.jpg`, it is a create of `photo.jpg`. If other os events have arrived for the same path, they are merged together ([5.4 How renames and moves are merged](#54-how-renames-and-moves-are-merged)).
+
+### 6.2 Changes made by Foxonar itself
+
+When a job moves a file, that is also detected as a change. To keep a job from calling itself forever, the following is decided.
+
+| Change made by a run | The original trigger | Other triggers |
+|---|---|---|
+| Create, modify, rename, move | Ignored ("a change made by Foxonar itself") | May fire |
+| Delete (including a move to outside, or a rename to outside the conditions) | Ignored ("a delete made by a run") | Ignored (same reason) |
+
+For example, suppose a job for `inbox` moves cat.jpg to the watched folder `work`. In `inbox` this is a delete, so the "also delete from the cloud" trigger does not fire. In `work` it is a create, so the jobs for `work` carry on from there.
+
+Only changes made by built-in steps (copy, move, delete) can be told apart. The OS does not say who made a change, so changes made by programs that were started are treated as ordinary changes.
+
+Changes that do not fire are still recorded in the detection log as usual. However, changes to Foxonar's own files (the app log, SQLite, and so on) are not detected.
+
+Loops that go around between triggers (X → Y → X) are the user's responsibility.
+
+> **Reasons**
+>
+> A delete made by a run does not set off any trigger. Otherwise, just moving a file away after uploading it would also delete it from the cloud.
+
+### 6.3 What waits in the pending table
+
+A path that matched a trigger does not fire right away. It is placed in the "pending table" and waits for the following two things.
+
+1. Writing to the path finishes (settle)
+2. Any firing in progress on the same path finishes (lock)
 
 ```mermaid
 flowchart TD
-  change["change (recorded in the detection log)"] --> row{"does the pending table have a row for this path?"}
-  row -->|yes (even if it does not match a trigger)| pending
-  row -->|no| match{"matches a trigger?"}
-  match -->|no| stop["ends here (does not wait for writing to finish either)"]
+  change["change (recorded in the detection log)"] --> row{"does the pending table have a row for that path?"}
+  row -->|yes (even if no trigger matches)| pending
+  row -->|no| pair{"did it come and disappear right away (a pair of create and delete)?"}
+  pair -->|yes| pairign["does not fire (ignored if a trigger matched)"]
+  pair -->|no| match{"matches a trigger?"}
+  match -->|no| stop["ends here"]
+  match -->|yes, but a change made by Foxonar itself (the original trigger) or a delete made by a run| selfign["ignored"]
   match -->|yes| pending["pending table (one row per path)"]
-  match -->|yes, but a change made by Foxonar itself (the original trigger)| selfign["does not fire (ignore; without waiting, a row is written to the run log)"]
-  pending -->|writing has finished, and no firing is active on the same path| check{"does the merged result still match the trigger?"}
+  pending -->|both are done| check{"does the merged result still match the trigger?"}
   check -->|yes| firing["firing"]
-  check -->|no longer matches| nofire["does not fire (ignore; a row is written to the run log)"]
-  check -->|created and then deleted| ignore["does not fire (ignore; a row is written to the run log)"]
-  firing --> run["run"]
-  firing -.->|when finished, to the next row waiting on the same path| pending
+  check -->|no longer matches, or it disappeared| ignore["ignored"]
+  firing -.->|when finished, on to the next row for the same path| pending
 ```
 
-- When a change matches a trigger, its path is placed in the pending table. It does not fire until both of the following are done.
-  - Writing to that path has finished (settle).
-    - Provisional: where settle happens (after matching a trigger, before firing). Only paths that matched a trigger are checked. This will be decided after checking the load in the implementation.
-    - For a folder create, it waits until no new changes arrive inside the folder and all writing to the files inside has finished.
-      - Example: trigger `zip-folder` (folders, create → zip it and upload). When the folder `photos_1020\` containing 500 photos is copied, it fires after the last photo has arrived, and the zip contains all 500.
-      - When a whole folder is moved within the same drive, it arrives with its contents all at once, so it fires right away.
-  - No firing is active on the same path (the lock).
-- A path that does not match a trigger and has no row in the pending table does not wait for writing to finish.
-- A change made by a run, for which the original trigger does not fire (5.7), becomes an ignore without waiting.
-- If the next change for a path arrives while a firing on that path is active, it is not thrown away. It waits in the pending table, and fires again after the current firing finishes.
-  - Example: while `report.xlsx` is being uploaded, a person saves it again. After the upload finishes, the new version is uploaded again.
-  - However many changes for the same path arrive while it waits, they are merged into one row of the pending table. It executes once.
-  - The merging is the same "first and last state" as debounce. When it fires, whether the merged result matches the trigger is checked again.
-  - A change that arrives for a path that has a row in the pending table is merged into that row, even if it matches no trigger.
-    - Example: there are two triggers, `upload` (modify → upload) and `cloud-delete` (delete → also delete from the cloud), and no create trigger. While `report.xlsx` is being uploaded, a delete (detection 302, matches cloud-delete) and a create from restoring it from the recycle bin (detection 303, matches nothing) arrive. The row is "present → absent → present", so it becomes one modify, and upload executes (the detection ID written for the run is 303). cloud-delete does not execute.
-  - A trigger that no longer matches after merging becomes an ignore. It is emitted as a notice with the reason "after merging again, it no longer matched the trigger", and an "ignored" row is written to the run log for each job that would have executed (7.2). In the example above, an ignored row is written for the cloud-delete job.
-  - Renames and moves are boundaries in the pending table too. If a change for the same path arrives after a row that contains a rename or move, it goes into a separate row, and fires in order after the rename/move firing finishes.
-    - Example: right after a rename of `scan_01.pdf` (detection 201), a modify from appending (detection 202) arrives → run 60 (rename), then after it finishes, run 61 (modify).
-    - Example: during the firing of an upload (create and modify triggers), a modify and then a delete arrive. The first state is "present" and the last is "absent", so it is one delete. The create and modify triggers no longer match, and the delete trigger fires.
-  - When both the first and last state are "absent" (created and then deleted), the row is removed without executing anything.
-    - Example: a copy was cancelled partway. The detection log has the create and the delete, but neither the upload nor "also delete from the cloud" executes.
-    - This is an ignore. It is emitted as a notice with the reason "created and then deleted". An "ignored" row is written to the run log for each job that would have executed (7.2).
-  - A rename or move goes into the row of the new path (the target path is the new path). Even if the original path disappears because of the rename or move, the row of the original path remains. A run fired from that row becomes an ignore, because the target path does not exist just before it starts (6.2).
-  - A run from changes merged into one row records the detection ID of the last change (7.2).
-- The interval for checking whether writing has finished can be set per watched folder.
-- No worker is used while waiting.
-- Pending table rows do not disappear when the core stops. At the next start, they continue waiting from where they left off (2.5).
+#### Waiting for writing to finish
+
+The interval for checking whether writing has finished can be set for each watched folder.
+
+For the create of a folder, Foxonar waits until no new changes arrive inside it and all the files inside have finished being written. For example, when a folder of 500 photos is copied, the job that zips it is executed after all 500 are there.
+
+Only paths that matched a trigger wait. This is provisional, and will be decided again after it is built and the load is checked.
+
+#### When the same path changes again while waiting
+
+The new change is not thrown away but merged into the same row of the pending table. However many times it changes, the jobs are executed only once next. For example, if `report.xlsx` is saved twice while it is being uploaded, the latest one is uploaded once more after that finishes.
+
+Merging uses the same "start and end" as debounce. Changes that match no trigger are merged too, so that the row does not drift from the real state.
+
+Just before firing, Foxonar checks again whether the merged result matches the trigger. Triggers that no longer match are ignored, with the reason "after merging again, it no longer matched the trigger". For example, if `report.xlsx` is deleted and immediately restored from the recycle bin, the merged result is "modify". The upload is therefore executed, and "also delete from the cloud" is not.
+
+The detection ID written for the run is that of the last change.
+
+#### Files that came and disappeared right away
+
+If the merged result is "absent → absent", neither the create nor the delete fires, and it is ignored with the reason "created and then deleted". This applies both to what became a pair in debounce before entering the pending table and to what disappeared while waiting.
+
+For example, when a copy is cancelled right away, the detection log keeps a create and a delete. However, neither the upload nor "also delete from the cloud" is executed.
+
+#### Renames and moves
+
+Renames and moves are boundaries in the pending table too. Changes that arrive after them go into a separate row, and the rows fire in order. For example, if something is appended right after a rename to `scan_01.pdf`, the run for the modify is executed after the run for the rename finishes.
+
+Renames and moves go into the row for the new path. A row that was waiting under the original path remains, but the file is no longer there when it fires, so its run is ignored ([7.2 Pre-start check](#72-pre-start-check)).
 
 > **Reasons**
-> - Put settle after matching a trigger (provisional): a path that does not match has no job, so there is no point in waiting. There is a concern that the app's load might become high, so this is provisional.
->   - Not chosen: wait as a continuation of debounce (wait before checking whether it matches a trigger). It would wait even for files that have no job.
-> - Wait for the contents of a folder create: firing as soon as the folder is created would execute the job before the contents have finished copying (`zip-folder` would make a zip with only about three photos).
->   - Not chosen: let each trigger choose whether to wait (one more setting; and even when it waits, a move within the same drive fires right away, so there are few situations where it causes trouble).
-> - Do not throw away changes that arrive during a firing: if they were thrown away, a file saved again during its upload would stay as the old version. It should execute again after that job finishes.
-> - Merge non-matching changes into the row too: if only matching changes were merged, the row's "first and last state" would drift from the real state. In the `report.xlsx` example above, without merging the create, the row would stay a delete, and a file you still have would be deleted from the cloud.
-> - Do not execute anything when created and then deleted: the pending table is where it is decided what to execute, so a file that only came and went does not get an upload or "also delete from the cloud". Debounce keeps both the create and the delete to record in the detection log that something "came for a moment"; that is a different purpose.
-> - Renames and moves are boundaries: consistent with 5.5.
-> - Record only the last detection ID. The rows of earlier changes cannot be followed to the run, and that is accepted.
-> - The check interval can be set per watched folder: on network drives, each check is slow, so it should be longer.
-> - Verified (2026-10-20): Windows has no notification for "a file opened for writing was closed". A copy reaches its final size the moment it starts writing, and something that writes with pauses stops growing at every pause, so "the size has not changed for a while" is unreliable. "Can it be opened exclusively?" became possible right after the file was closed. On Linux, a notification arrived the moment it was closed. How to decide is in the to-do list, chapter 5.
+>
+> A file that came and disappeared right away is cancelled out as a pair. If the create and the delete were looked at separately, only the delete might match a trigger, and Foxonar would go and delete a file that is not in the cloud.
+>
+> How to tell that writing has finished was tested on 2026-10-20. On Linux, the OS reports when a file opened for writing is closed. On Windows, there is no such report. An unchanging size could not be relied on, but "can it be opened exclusively?" could tell.
 
-### 5.10 When writing does not finish
+### 6.4 When writing does not finish
 
-- Foxonar waits until writing finishes. This is the same whether writing continues during debounce or during settle. When waiting for the contents of a folder (5.9), it also keeps waiting while changes keep arriving inside.
-- No worker is used while waiting (during debounce it waits inside debounce; during settle it waits in the pending table). However many files are being appended to constantly, runs for other paths are not blocked.
-- When it has not finished after a set time, the app log and the Web UI report that it is still waiting for writing to finish. It does not stop waiting.
+Foxonar keeps waiting until writing finishes, because starting in the middle would use a half-written file.
 
-> **Reasons**
-> - Do not stop waiting: firing partway would execute jobs on a half-written file.
+After a set time, the app log and the Web UI report that it is still waiting. No worker is used while waiting, so runs for other paths are not held up.
 
-### 5.11 When a watched folder is lost
+## 7. Executing runs
 
-- At a set interval (a few seconds), Foxonar checks whether the watched folder still exists and whether it is the same folder as when watching started. If it does not exist, or is a different folder, it is lost. On Linux, a notification from the OS (a delete or rename of the watched folder itself) also counts as lost.
-  - Only the path of the watched folder itself is checked. The inside is not read.
-- When it is lost:
-  - Watching of that watched folder stops.
-  - The paths inside are not turned into delete changes. The known state is kept.
-  - The pending table rows for that watched folder are removed, and an "ignored" row is written to the run log for each job that would have executed. Runs that were fired but have not started yet (result "waiting") are rewritten to "ignored". In both cases the reason is "the watched folder was lost" (7.2). Executing runs are not stopped.
-  - One "lost" row is recorded in the detection log (7.1). It is also reported in the app log and the Web UI. It is not reported as a desktop notification (chapter 8).
-  - When a person really deletes the watched folder, the OS returns Deleted for the paths inside, and those become delete changes.
-- When a watched folder appears at the same path again, it is watched again automatically. If a different folder is at the same path, it is treated as lost and then immediately reappearing.
-  - The inside is read and the known state is only updated to match the current state; the differences are not turned into changes (the same behavior as "remember only" in 5.2). The per-watched-folder choice of 5.2 is not followed.
-  - One "reappeared" row is recorded in the detection log (7.1). It is also reported in the app log and the Web UI.
-  - Example: USB stick A (`photo1.jpg`, `photo2.jpg`) is watched as the watched folder `E:\in`. Unplugging A makes it lost. Plugging in another USB stick B (`scan.pdf`) makes it watched again, but neither a create of `scan.pdf` nor deletes of `photo1.jpg` and `photo2.jpg` appear. A `new.jpg` put on B after that is detected normally.
-  - Note: files that were put, changed, or deleted while it was lost do not appear as changes.
-- Note: when a watched folder is renamed, until it is known to be lost, the OS returns os events under the new name with the original path (on both Windows and Linux). Nothing is at the original path anymore, so most runs fired from there become ignores at the pre-start check (6.2).
+This chapter decides in what order the runs created by a firing are executed, and how they end.
 
-> **Reasons**
-> - Make rules for this: there were no rules for when the watched folder itself disappears or is renamed (an oversight). It happens when a USB stick is unplugged, a network drive is disconnected, or a person deletes, renames, or moves it to the recycle bin.
-> - Check every few seconds: on Windows, renaming the watched folder makes the OS report nothing (the watch follows the folder), so the only way is to go and check. The same mechanism also notices USB or network disconnections. Only one path is checked, so it is light (for example, 10 watched folders every 3 seconds is 3 checks per second).
->   - Not chosen: also watch the folder one level up (it would not notice if the folder above disappears too).
-> - Do not turn it into delete changes: if they were deletes, just unplugging a USB stick would execute delete triggers (such as also deleting from the cloud) for every file inside.
->   - Not chosen: turn every path inside into a delete (the same handling as a folder disappearing in 5.6).
-> - Remove pending table rows and waiting runs, and write ignores: also remove the data from the pending table and so on. "Why did a job not execute?" can always be answered from the run log (7.2).
-> - Record a row in the detection log: to clearly show that the watched folder disappeared. Even looking only at the detection log, you can notice the gap in that period.
-> - When it reappears, only remember and watch again: all the files that were there at first are ignored. This prevents, for example when another USB stick is plugged in, all the earlier files from looking deleted or all the files inside from looking created.
->   - Not chosen: follow the choice of 5.2 (decided once, then changed); also turn what disappeared into deletes; treat it as having no known state when the folder's file ID shows it is a different folder (even the same USB stick can get a different ID when plugged in again); do not restore automatically, and let the user restore it.
-> - Verified (2026-10-21): when a watched folder was deleted, Windows (notify) reported only deletes of the files inside, and Linux also reported the delete of the watched folder itself. When it was renamed, Windows reported nothing and Linux reported it. On both, os events under the new name were returned with the original path, and creating it again did not bring the watch back.
+### 7.1 Failures and dependencies
 
-### 5.12 How os events are received
+When a trigger matches, one run is created for each job written in it. Runs execute concurrently, and the steps inside a job execute one at a time, in order.
 
-- os events are received with notify. notify is forked, and its Windows part is changed to use ReadDirectoryChangesExW.
-  - What the fork changes: switch to ReadDirectoryChangesExW; pass the file ID (FileId) and attributes of each os event to Foxonar; treat 0 bytes received as the sign of an overflow; do not silently stop watching when the watched folder disappears.
-  - An overflow is known when the number of bytes received is 0 (5.2, 7.1).
-  - When a Deleted and a Created with the same file ID arrive one after another, they are paired up as one move (5.5).
-  - Whether it was a hidden file is told by the attributes that come with the Deleted os event (5.1).
-- Where the newer API cannot be used (network locations, etc.), Foxonar falls back to the older version (ReadDirectoryChangesW).
-  - There is no file ID, so in that watched folder a move becomes a delete + create. The attributes after deletion are not known either (5.1).
-  - When watching starts, the app log and the Web UI report "moves cannot be told apart in this watched folder".
-- On Linux, the inotify part of notify is used as it is. A Renamed across folders becomes a move (5.5).
+Things that use the previous result, such as uploading and then deleting, therefore go in the steps of one job. Things that are unrelated, such as a thumbnail and a backup, go in separate jobs.
+
+When several triggers match the same path, their firings are started one at a time, in the order written in the config.
+
+#### On failure
+
+When a step fails, the remaining steps are not executed and the run fails. This prevents, for example, deleting the original file in the next step after the copy failed.
+
+When the run of a dependency did not succeed, whether it failed or was ignored, the later job is not started and is ignored, with the reason "a dependency did not succeed". When dependencies continue as A → B → C, C is not started either. A job can have several dependencies, and starts when all of them have succeeded.
+
+#### Concurrency
+
+There are two concurrency limits, a global one and a per-job one. When a limit is reached, runs wait, and start when there is room. Waiting does not turn a run into an ignore.
+
+The per-job limit is for jobs that cause trouble when two of them execute at once, such as jobs that append to the same CSV.
+
+#### Warning
+
+If a job with a built-in move or delete is concurrent with other jobs without a dependency, Foxonar warns when it loads the config, because a file might disappear while it is being used.
 
 > **Reasons**
-> - Use the newer API on Windows: notify uses the older version (ReadDirectoryChangesW) and throws away overflows (0 bytes received). It does not get file IDs either, so the Deleted and Created of a move cannot be paired up (it is a problem that the Windows API notify uses is old).
-> - Fork notify instead of dropping it: keep using notify, and fix only the Windows part.
->   - Not chosen: do not use notify, and have Foxonar use ReadDirectoryChangesExW directly (decided once, then changed).
-> - Fall back where it cannot be used, and report it.
->   - Not chosen: only turn moves into delete + create, without reporting.
-> - Verified (2026-10-20 to 21):
->   - With notify as it is, on Windows, overflows silently dropped os events by the hundreds (only about 5,000 of 20,000 arrived, with no overflow sign and no error). On Linux, the overflow sign arrived.
->   - With ReadDirectoryChangesExW (local NTFS), moves to another subfolder (files, folders, and moves that also rename) gave the Deleted and the Created the same file ID, arriving one after the other. The Deleted for a deleted hidden file also carried the hidden attribute.
->   - On `\\wsl.localhost\...`, the newer API failed with error 1 (not supported), and the older one delivered nothing. Real SMB shares, USB sticks (FAT32), and whether the newer API reports 0 bytes on overflow have not been checked yet.
+>
+> Dependencies are written in the trigger rather than in the job. Jobs are reused, so the jobs they execute together with differ for each trigger.
 
-## 6. Executing runs
+### 7.2 Pre-start check
 
-### 6.1 Failures and dependencies
+Just before starting a run, Foxonar checks that the target path exists. If it does not, the run is ignored with the reason "the target path does not exist". This happens, for example, when another job fired at the same time has already moved the file.
 
-- The rules for firings, runs, dependencies, and concurrency are as in the glossary.
-  - When a change matches one trigger, one run is created for each job of that trigger. Unless dependencies are written, the runs execute concurrently.
-  - Only one firing can be active for the same path at a time. When multiple triggers match the same path, their firings are started one at a time, in the order the triggers are defined. When a change for the same path arrives during a firing, it waits in the pending table (5.9).
-  - The steps in a job always execute sequentially.
-  - Only when a concurrency limit (the global limit or the per-job limit) is reached does a run wait to start; it starts as soon as there is room. Waiting does not make it an ignore.
-- If a step in a job fails, the remaining steps do not execute. That run fails (the same as the GitHub Actions default).
-- If a run fails, the jobs that depend on that job are not started.
-- When a dependency's run becomes an ignore, the later job is not started either. Everything that did not succeed is treated the same. The later job's run becomes an ignore, and the reason "a dependency did not succeed" is recorded in the run log.
-  - Example: job A (make a thumbnail) → job B (upload that thumbnail). If, after firing, the file is deleted while A's run is waiting for the concurrency limit, A's run becomes an ignore because the target path does not exist just before it starts. B's run does not start, because there is no result from A. (If the file is put and deleted right away, the two cancel each other out in the pending table, so A's run is never created at all. 5.9)
-  - When dependencies continue as A → B → C, if A does not succeed, neither B nor C starts.
-- A job can depend on multiple jobs (a join). It starts when all of its dependencies have succeeded.
-- If a job that has a built-in move or delete step is concurrent with other jobs without a dependency, Foxonar warns when it loads the config.
+The following runs are started without checking.
 
-> **Reasons**
-> - Concurrent per job, sequential steps: the definition of a job (an ordered list of steps) does not have to change. The unit of failure stays the job. Only one process is active at a time in one run, so the concurrency limit also limits the number of processes.
->   - History: at first, the idea was not to execute anything at the same time for the same path. Next, making the steps inside a job concurrent was considered, but every way of writing it (switching per job, step groups, per-step dependencies) made the job definition complicated, so it was not adopted.
->   - How to choose: things that depend on the previous result (upload and then delete, etc.) go in the steps of one job. Things that do not depend on each other (thumbnail, backup) go in separate jobs.
-> - Write dependencies in the trigger: when the same job is reused by another trigger, the jobs that execute with it change. GitHub Actions writes `needs` in the job, but it does not reuse jobs, so that is enough there.
-> - Do not execute the rest after a failure: this prevents things like deleting the original file after the copy failed.
-> - Do not start if a dependency did not succeed: the rule of a dependency is "start after the dependency has succeeded", so a failure and an ignore are treated the same.
-> - A join only means "all succeeded": "any one of them" and "when all have finished" will be added once the situations that need them are clear.
-> - Warn about concurrent moves and deletes: on the same path, if one side moves or deletes, the other side gets into trouble. Foxonar cannot know what an exec step does, so only built-in steps are covered.
-> - Concurrency has only limits: even for the same job, there is usually no need to wait for a different path. However, some jobs break when two of them execute at once (appending to the same `list.csv`, a program that can only be started once at a time, numbering things in the order they arrived), and only the user, who knows what they do, can tell. So a per-job limit can be written. The global limit is there to protect the PC when a large number of files arrive at once (a bulk copy, extracting a zip, etc.).
+- Runs fired by a delete. It is normal for the target path not to exist.
+- Runs with dependencies. For example, a job that reports to Slack can be executed after a job that moves the file to `done\`. `${path}` is still the path before the move.
 
-### 6.2 Pre-start check
+If the target path disappears during execution, it is a failure of that step.
 
-- A run fired by a change other than a delete checks, just before it starts, whether the target path exists. If not, that run becomes an ignore (the reason "the target path does not exist" is recorded in the run log).
-  - Example: within the same firing, another job not connected by a dependency had already moved or deleted the file at the target path.
-  - A run fired by a delete does not check, because the target path not existing is expected.
-  - A run that has dependencies does not check either. When all of its dependencies have succeeded, it simply starts.
-    - Example: job A moves the file at the target path to `done\`, and job B, which depends on A, notifies Slack. B executes.
-    - The `${path}` and other values passed to B are still the paths from before the move. If B has a step that tries to open the file, it fails there.
-- If the target path disappears in the middle of a run, that step fails.
+### 7.3 Step success and failure
 
-> **Reasons**
-> - An ignore if it does not exist: executing after a previous job moved or deleted the file is not a failure; the reason to execute has simply gone away.
-> - Runs with dependencies do not check: if they did, B in the example above would become an ignore (if A succeeded, B should start).
-
-### 6.3 Step success and failure
-
-- A built-in step (copy, move, delete) fails if the OS returns an error (no permission, not enough space, the destination already has the same name and the step is set not to overwrite, etc.).
-- An exec step is decided by its exit code. By default, only 0 is success. Each step can list "success exit codes".
-  - Example: for robocopy, 1 (files were copied) also means success, so write 0–7 as success. 8 and above are failures.
-- If the program could not be started, was stopped from outside Foxonar partway (Task Manager, a signal on Linux, etc.), or exceeded its time limit (6.4), it is a failure regardless of the exit code. When the core is stopped or crashes, it is interrupted (2.5).
-- Output to standard error is not used for success or failure.
-- Note: in a PowerShell script, just writing `Write-Error` leaves the exit code at 0 (it looks like success). The user documentation will say to write `exit 1` to make it fail.
-- An exec step ends when the program it started (a child process of Foxonar) ends. While waiting for it to end, the worker sleeps, and the OS reports the end and the exit code. The OS writes the output directly to a file for each run (7.1).
-- Foxonar does not watch processes that the child started detached (example: notepad in `cmd /c start "" notepad.exe`). The step ends when the child ends. What a detached process does after that is the user's responsibility.
-
-> **Reasons**
-> - Separate interrupted from failed: a run that did not finish because of Foxonar's own circumstances (stopped, crashed) is interrupted. Being stopped from outside is on the user's side, so it is a failure.
-> - Do not use standard error for success or failure: some programs, like ffmpeg, write progress to standard error even when everything is going well.
-> - Do not watch detached processes: if Foxonar kept watching them, the step would never end. Foxonar cannot know what they do (the same idea as 5.7).
-
-### 6.4 Time limits
-
-- Time limits can be written per step and per job. If not written, there is no limit.
-  - A per-step time limit is counted from when that step starts. A per-job time limit is counted from when the run starts (time spent waiting for the concurrency limit or for dependencies is not counted).
-- When the limit is exceeded, the executing step is stopped, and that run fails (reason "exceeded the time limit"). The remaining steps do not execute, and the jobs that depend on that job are not started (6.1).
-- If a run without a time limit takes long or hangs and occupies a worker or a concurrency slot, that is the user's responsibility.
-  - Example: a script that waits for input (PowerShell's `Read-Host`, `pause` in a bat file) never ends when started from Foxonar, because nobody can type anything. This will be written in the user documentation.
-- How steps are stopped is in 6.5.
-
-> **Reasons**
-> - A failure when the limit is exceeded: the reason it stopped is a limit the user wrote, so it is not an interruption (Foxonar's own circumstances).
-> - No limit if not written: sometimes you cannot know how long something will take.
-
-### 6.5 How steps are stopped
-
-- When the time limit is exceeded (6.4), and when the grace period for stopping the core has passed (2.5), the executing step is stopped as follows.
-- Exec steps: first ask it to end (a signal on Linux, Ctrl+Break on Windows). If it has not ended after waiting a set time, stop it forcibly. What is stopped is the child process and the processes the child started without detaching (6.3).
-  - Example: if ffmpeg is converting, ffmpeg cleans up by itself when asked, and can close the file it was writing in a readable state.
-- Built-in steps (copy, move): Foxonar stops them itself. It deletes the half-written destination file before stopping. For a move to another drive (copy, then delete the original), the original file remains.
-
-> **Reasons**
-> - Ask first: stopping suddenly can leave a half-written file broken.
-> - Verified (2026-10-21): on Windows, when the child was started in a new process group and sent Ctrl+Break, the child cleaned up and ended. Even when imitating a service without a console, it could be sent by attaching to the child's console. On Linux, SIGTERM and SIGKILL could be sent to the process group. However, on Windows, forcibly stopping the child and grandchildren together (a Windows job object) also stopped the detached processes (to-do list, chapter 6).
-
-### 6.6 Retrying
-
-- Failed or interrupted runs cannot be retried by hand from the Web UI or the CLI. To execute it again, cause the change again (move the file out of the watched folder and back, etc.). For a run fired by a delete, there is no way to cause the change again.
-- Whether an interrupted run is retried automatically at the next start can be chosen per job.
-  - A run of a job that retries executes as a run with a new run ID, from the first step, with the config as of when it fired (2.5). The original run ID is written in the run log's "reason / error details", such as "retry of run 45". The original run's row stays interrupted.
-  - A run of a job that does not retry stays interrupted. The jobs that depend on that run are not started (6.1).
-
-> **Reasons**
-> - Choose per job whether to retry automatically: some jobs give the same result however many times they execute (conversion, thumbnails), and some cause trouble if executed again (appending to a CSV, sending).
-
-## 7. Logs
-
-### 7.1 The three logs and how they are stored
-
-| Log | What it records |
+| Step | When it fails |
 |---|---|
-| detection log | Each detected change. All of create, modify, delete, rename, and move. Changes that did not match any trigger are recorded too. Overflows, and the watched folder being lost or reappearing, are also recorded, one row each |
-| run log | Each run. Runs that were ignored and not executed are recorded too |
-| app log | What Foxonar itself does (starting, stopping, loading the config, errors, and so on) |
+| Copy, move, delete | When the OS returned an error (no permission, not enough space, etc.). When the destination already has the same name and overwriting is off |
+| Exec | When the exit code is not 0. When it could not be started. When it was stopped from outside Foxonar. When it exceeded the time limit |
 
-- The detection log and the run log are stored in SQLite (a small database in a single file).
-- The app log is stored in a text file.
-- For a run that has exec steps, one output file is created per run, and it can be followed from the run log. It contains the start and end times and exit code of each step, and, when the run did not succeed (failed or interrupted), the output of the exec steps.
-  - The run log stays one row per run; the per-step records are written to this file.
-  - For a run that succeeded, the output of exec steps (neither standard output nor standard error) is not kept.
-  - When it did not succeed, standard error is kept, and only the last few lines of standard output are kept.
-- When an overflow happens, one row saying "something was missed here" is recorded in the detection log (in the kind-of-change column, only this row says "overflow". An overflow is not a change, but it is told apart in the same column. The path is the watched folder); it is also written to the app log and reported in the Web UI. Changes found by the rescan after that follow as ordinary rows.
-- When a watched folder is lost and when it reappears, one row each is also recorded in the detection log (5.11. The kind-of-change column says "lost" or "reappeared". The path is the watched folder). They are also written to the app log.
-- The detection log records changes, not os events, so copying a single file produces few rows. However, a copy that takes longer than the debounce time can become several changes (a create followed by a modify, etc.).
+The exit codes that count as success can be changed for each step. For robocopy, for example, 0 to 7 mean success. Output to standard error does not count as a failure, because some programs, such as ffmpeg, write their progress there. In PowerShell, `Write-Error` alone leaves the exit code at 0, so write `exit 1` to make it fail. This will be described in the user guide.
+
+What did not finish because the core was stopped or crashed is not a failure but "interrupted".
+
+When the program that was started ends, the step ends. Things that the program started detached, such as notepad in `cmd /c start "" notepad.exe`, are not watched.
+
+### 7.4 Time limits
+
+A time limit can be written for each step and for each job. If it is not written, there is no limit. Time is counted from when the step started or from when the run started, and waiting time is not included.
+
+When the limit is exceeded, the step that is executing is stopped and the run fails, with the reason "the time limit was exceeded".
+
+If a job without a limit never ends, that is the user's responsibility. Scripts that wait for input (`Read-Host` in PowerShell, `pause` in bat) never end, because nobody can type anything. This will be described in the user guide.
+
+### 7.5 How steps are stopped
+
+The step that is executing is stopped when the time limit is exceeded and when the grace period for stopping the core has passed. In both cases, the remaining steps are not executed. So even if a job that "converts and then deletes the original file" is stopped halfway, the original file is not deleted.
+
+#### Exec
+
+1. First, ask it to finish (a signal on Linux, Ctrl+Break on Windows). ffmpeg, for example, closes the file it is writing in a readable form.
+2. If it does not finish within a set time, stop it by force.
+
+| | Who is asked | Who is stopped by force |
+|---|---|---|
+| Linux | The program that was started, and whatever it started | The same |
+| Windows | The same | Only the program that was started |
+
+Things that were started detached (notepad, etc.) are not stopped on either OS.
+
+On Windows, something like ffmpeg started from a bat file can stay running if it does not finish when asked. This will be described in the user guide.
+
+#### Copy and move
+
+The half-written destination file is deleted before stopping. The original file remains.
 
 > **Reasons**
-> - Split into three logs: you want to check what files came even without jobs (detection log). You want to see the results of runs (run log). You want to read Foxonar's own problems separately (app log).
-> - The detection log and the run log in SQLite: easy to filter in the Web UI, to follow by ID, and to delete old entries.
-> - The app log as text: when something goes wrong, people read it from the top.
-> - Do not keep output on success: when it succeeded, knowing that it succeeded is enough.
-> - Also keep the end of standard output on failure: robocopy writes its errors to standard output too. So do scripts that write errors with `echo` in a bat file or `print` in Python. With standard error alone, the reason for the failure would not be kept.
-> - Keep overflow and lost rows: so that when you check what came using the detection log, you can also notice that something was missed.
+>
+> On Windows, only the program that was started is stopped. The mechanism for stopping everything together (job objects) also stopped things that were detached (experiment on 2026-10-21).
 
-### 7.2 Columns and IDs
+### 7.6 Retrying
 
-- Columns of the detection log: detection ID, date and time, watched folder ID, file or folder, kind of change, path, old path (only for renames and moves), how found. Nothing about firings or runs is written.
-  - How found: only for changes found by a rescan, it says "rescan (at startup)", "rescan (after overflow)", or "rescan (folder came in)". It is empty for changes that came from os events (including those merged with os events by debounce) and for changes created from the known state (5.6).
-  - Watched folder ID: lets you tell them apart even when two watched folders look at the same place, and lets the Web UI filter by watched folder.
-  - File or folder: after something disappears, you cannot tell from the path alone which it was.
-  - Kind of change: a change that is both a rename and a move is written as "rename/move".
-- Columns of the run log: run ID, detection ID, trigger ID, the trigger's name at that time, job ID, the job's name at that time, start time, end time, result, step where it stopped, exit code, reason / error details.
-  - Which version of the config it executed with is not written. Reloads of the config are written to the app log with the time (no version number. 4.2).
-  - Detection ID: the detection ID of the change it came from. When several changes were merged into one row of the pending table, the detection ID of the last change is written (5.9).
-  - The results are: waiting (for the concurrency limit or for dependencies), executing, succeeded, failed, ignored (with the reason for ignoring) (6.1, 6.2), and interrupted (2.5).
-  - An ignored row never starts, so the time it was ignored is written as the "start time", and the "end time" is left empty.
-  - Step where it stopped: when it failed or was interrupted, which step (by number and name) it stopped at.
-  - Exit code: the value returned by an exec step. It is kept even on success. When it stopped, it is the value of the step where it stopped; when it succeeded, the value of the last exec step that executed. The value of each step is written in the output file (7.1).
-  - Reason / error details: the text giving the reason when it failed, was interrupted, or was ignored, and, for a retry run, the original run ID (example: retry of run 45. 6.6). For an ignore, the reason (examples: a change made by Foxonar itself (run 42), created and then deleted (detections 109–110)). For built-in steps, the OS error (example: access is denied); for exec steps, the last few lines of standard error, or the last few lines of standard output if standard error is empty (both are kept in the per-run file. 7.1); for an interruption, its reason (example: because the core was stopped).
-- A run log row is written when it fires, and its result is rewritten as it goes. If it cannot start right away (the concurrency limit, or waiting for dependencies), it is "waiting"; when it starts, "executing"; when it ends, succeeded, failed, and so on. When a dependency did not succeed, when the target path did not exist just before starting (6.2), and when the watched folder is lost (5.11), it is rewritten from "waiting" to "ignored". An ignored run is written when it is ignored. When something matched a trigger but did not fire, an "ignored" row is also written for each job that would have executed.
-  - It matched a trigger but did not fire when: it was a change made by Foxonar itself (5.7), it was created and then deleted (5.9), it no longer matched after the pending table merged it again (5.9), it no longer matched after the config was reloaded while waiting in the pending table (4.2), or the watched folder was lost while waiting in the pending table (5.11).
-  - Examples of reason / error details: "after merging again, it no longer matched the trigger (detections 302–303)", "after reloading the config, the trigger was gone".
-  - The Web UI shows the runs that are executing now and the runs that are waiting.
-  - A row left as "executing" because the core crashed is changed to "interrupted" at the next start. A "waiting" row continues from where it left off at the next start.
-  - Note: "waiting" in the run log is different from the pending table (where a path waits before firing). It means the run has fired and is waiting to start.
-- There are two kinds of ID.
+There will be no feature for retrying failed or interrupted runs by hand. To execute the jobs again, cause the change again, for example by putting the file there again. Runs fired by a delete cannot be retried.
 
-| ID | Who decides it |
-|---|---|
-| detection ID, run ID | Assigned by the core at runtime |
-| watched folder ID, trigger ID, job ID | Written in the config |
+Each job can choose whether an interrupted run is retried automatically at the next start. Retry jobs that give the same result however many times they are executed, such as conversions. Do not retry jobs that cause trouble when executed twice, such as sending or appending.
 
-- In the Web UI, from a run log row you can follow to "the change it came from", and from a detection log row to "the runs this change started".
-- Example (job IDs and trigger IDs are example names):
+A retry is a new run that starts from the first step with the config it was fired with. The reason column says "retry of run 45", and the original run stays interrupted. Without a retry, the run stays interrupted, and the jobs that depend on it are not started either.
 
-Detection log
+## 8. Logs
+
+This chapter decides what is kept in which log, and how to follow it.
+
+### 8.1 The three logs and how they are stored
+
+| Log | What it keeps | Form |
+|---|---|---|
+| Detection log | Detected changes, including those that matched no trigger | SQLite |
+| Run log | Results of executing jobs, or the reason when they were not executed | SQLite |
+| App log | What Foxonar itself does (starting, stopping, loading the config, errors, etc.) | Text |
+
+Overflows, a watched folder being lost, and a watched folder appearing again are also kept in the detection log, one row each, so that the detection log alone shows that something was missed. The kind-of-change column says "overflow", "lost", or "appeared again", and the path is the watched folder. The app log and the Web UI report the same things.
+
+#### Output file
+
+For each run that started, one file with a detailed record is created, and can be reached from the run log. It is created even for runs that only copy or move.
+
+| What is written | On success | On failure or interruption |
+|---|---|---|
+| Start time, end time, and result (exit code or OS error) of each step | Written | Written |
+| Standard error | Not written | The last 1 MB. If the beginning was dropped, that is noted too |
+| Standard output | Not written | The last 50 lines (provisional; can be changed in the config) |
+
+On failure, the output of the steps that succeeded is kept too, because the cause may be in an earlier step.
+
+During execution, the OS writes standard output and standard error of each step to separate temporary files. When the run ends, Foxonar looks at the result, puts them together into one file, and deletes the temporary files.
+
+> **Reasons**
+>
+> Standard output is kept too, because some programs, such as robocopy, write errors to standard output.
+>
+> The OS does the writing, rather than Foxonar receiving the output, so that a crash of Foxonar does not take the executing program down with it.
+
+### 8.2 Columns and IDs
+
+The detection log and the run log are connected by the detection ID. In the Web UI, you can follow from a change to the runs it started, and from a run to the change it came from. The core assigns detection IDs and run IDs. The IDs of watched folders, triggers, and jobs are those written in the config.
+
+#### Example of the detection log
 
 | Detection ID | Date and time | Watched folder ID | File or folder | Kind of change | Path | Old path | How found |
 |---|---|---|---|---|---|---|---|
@@ -761,7 +839,11 @@ Detection log
 | 103 | 10:05:40 | inbox | folder | delete | `C:\in\tmp\` | | |
 | 104 | 10:10:00 | inbox | | overflow | `C:\in\` | | |
 
-Run log
+"How found" is written only for what a rescan found, as one of "at startup", "after an overflow", or "when a folder came in". The date and time is when it was found, so even a file that arrived during the night has a morning time. "How found" makes this clear. It is empty for what was merged with os events.
+
+A change that is both a rename and a move is written as "rename/move". Nothing about firings or runs is written in the detection log.
+
+#### Example of the run log
 
 | Run ID | Detection ID | Trigger ID | Trigger name | Job ID | Job name | Start time | End time | Result | Step where it stopped | Exit code | Reason / error details |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -770,66 +852,77 @@ Run log
 | 44 | 101 | photos | When a photo arrives | upload | Upload | 10:01:09 | | ignored | | | a dependency did not succeed (run 43) |
 | 45 | 101 | photos | When a photo arrives | convert | Convert | 10:01:06 | 10:01:40 | interrupted | 1st (exec ffmpeg) | | because the core was stopped |
 
-> **Reasons**
-> - Connect with detection IDs and run IDs: you want to follow from a detection log row to "the runs this change started", and from a run log row to "the change it came from". Nothing about firings or runs is written in the detection log; the only connection is the detection ID in the run log.
-> - A run ID is needed: a job ID alone cannot tell the rows apart, because the same job executes many times for different paths.
-> - A trigger ID is needed: when a job is reused by several triggers, runs for the same change and the same job can come from different triggers.
-> - Also write the names at that time: so that old run logs stay readable even after names are changed or triggers and jobs are deleted.
-> - The how-found column: the date and time is when it was found, so with a rescan at startup, even files put there during the night get a morning time. This makes that clear.
-> - Keep the exit code even on success: some values mean success, such as robocopy's 1 (6.3).
-> - Reason / error details: a failed built-in step has no exit code, so without this the reason would be unknown.
-> - Write it when it fires: so that runs that were fired but have not started remain even if the core crashes (2.5). Writing them in the run log also lets the Web UI show waiting runs.
->   - Not chosen: write it when it starts (the original idea); write it somewhere other than the run log.
-> - Write an ignored row even when it did not fire: without it, "why did a job not execute?" could not be answered from the run log alone. It rarely happens, so it hardly increases the amount of logs.
+- Names are written as they were at that time, so that old rows stay readable after names are changed or deleted.
+- The exit code is that of the step where it stopped. On success, it is that of the last exec step executed.
+- "Reason / error details" holds, for a failure, the OS error or the last few lines of standard error. If standard error is empty, it holds the last few lines of standard output. For an ignore or an interruption, it holds the reason.
+- In an ignored row, the time it was ignored is written as the "start time", and the "end time" is left empty.
+- The config it was executed with is not written. The times when the config was reloaded are in the app log.
 
-## 8. Desktop notifications
+#### How the result changes
 
-- OS notifications (such as the toast notifications that appear at the bottom right on Windows) are called "desktop notifications". They are a different thing from a "notice" in the glossary; they are one of the subscribers of notices.
-- The user chooses what to report. The following three can be chosen.
+```mermaid
+stateDiagram-v2
+  [*] --> waiting: fired
+  waiting --> executing: started
+  waiting --> ignored: a dependency did not succeed, the target path does not exist, or the watched folder was lost
+  executing --> succeeded
+  executing --> failed
+  executing --> interrupted: the core was stopped or crashed
+  [*] --> ignored: matched a trigger but did not fire
+```
 
-| What can be chosen | Example | Where it is written |
+A run log row is written when it fires, and its result is rewritten as it goes. The Web UI can therefore also show the runs that are executing and waiting now. A row left as "executing" because the core crashed is changed to "interrupted" at the next start.
+
+#### Reasons for an ignore
+
+| Reason | When |
+|---|---|
+| a change made by Foxonar itself (run 42) | The same trigger matched a file that a job made |
+| a delete made by a run (run 42) | A delete trigger matched a file that a job moved or deleted |
+| created and then deleted (detections 109–110) | It came and disappeared right away |
+| after merging again, it no longer matched the trigger (detections 302–303) | It changed again while waiting |
+| after reloading the config, the trigger was gone | The config changed while waiting |
+| the watched folder was lost | A USB stick was removed while waiting, etc. |
+| the target path does not exist | The file was gone just before starting |
+| a dependency did not succeed (run 43) | A job that should be executed first failed, etc. |
+
+## 9. Desktop notifications
+
+A desktop notification is one that the OS shows in a corner of the screen. The user chooses what to be told about from the following three.
+
+| Choice | Example | Where it is written in the config |
 |---|---|---|
-| When a change is detected | "report.pdf arrived in inbox" | The watched folder. Works even for a watched folder without jobs |
-| When a run succeeds | "Thumbnail: cat.jpg succeeded" | Not decided (the trigger or the job; to-do list 8) |
-| When a run does not succeed (failed or interrupted) | "Backup: cat.jpg failed (access is denied)" | Not decided (the trigger or the job; to-do list 8) |
+| When a change is detected | "report.pdf arrived in inbox" | Watched folder |
+| When a run succeeds | "Thumbnail: cat.jpg succeeded" | [To be decided](todo.ja.md) |
+| When a run does not succeed (failed or interrupted) | "Backup: cat.jpg failed (Access is denied.)" | [To be decided](todo.ja.md) |
 
-- When many arrive at once, the first one is shown right away, and the ones that follow are combined into one and shown after things calm down. Only notifications of the same kind (detection, success, failure) for the same watched folder (for detection) or the same job (for runs) are combined.
-  - Example: 500 photos arrived at once → "cat.jpg arrived in inbox", and a few seconds later "499 more arrived in inbox".
-- Foxonar's own problems (an overflow, a config load failure, writing that does not finish, a lost watched folder) are not reported as desktop notifications. They are reported in the app log and the Web UI (7.1, 4.2, 5.10, 5.11).
-- They cannot be shown from a Windows service or on a server without a screen (2.3).
+When many arrive in a row, only the first is shown right away, and the rest are put together into one after things settle down. Detections in the same watched folder are put together, and so are the same results of the same job. For example, when 500 photos arrive, "cat.jpg arrived in inbox" is followed by "499 more arrived in inbox".
 
-> **Reasons**
-> - Make desktop notifications: with only one watched folder where files arrive only occasionally, you want to be told when something arrives.
-> - The user chooses: the idea of making "failures only" the default does not fit the request above (being told when something arrives), so it was not chosen.
-> - Show the first one right away: when files arrive only occasionally, you want to be told without waiting. When many arrive, they must be combined, or the desktop notifications would fill the screen.
+Foxonar's own troubles, such as an overflow, a config that cannot be loaded, writing that does not finish, and a lost watched folder, are not shown as desktop notifications. The app log and the Web UI report them.
 
-## 9. How it is built
+Desktop notifications cannot be shown from a Windows service or on a server without a screen.
 
-This chapter covers what it is built with (the physical design): which tools are used to build the behavior of chapters 1–8, and how they are put together.
+## 10. How it is built
 
-### 9.1 Development setup
+This chapter decides with what tools, and how, the behavior in chapters 1 to 9 is built.
 
-- Development is done mainly on Ubuntu-24.04 in WSL. It is also executed and checked on Windows alongside.
-- The repository is cloned in two places.
+### 10.1 Development setup
+
+Development is mainly done in Ubuntu-24.04 on WSL, and the program is also executed on Windows to check it. The repository is cloned in two places, which are kept in step through GitHub.
 
 | Place | Path | Use |
 |---|---|---|
-| WSL (Ubuntu-24.04) | `~/developer/foxonar` | The Rust code is written and executed on Linux here. Opened with the VS Code WSL extension |
-| Windows | `C:\Users\capypara20\Developer\02_App\foxonar` (the existing place) | Design documents, work notes, Claude Code. cargo can also be used with the Windows Rust (gnu toolchain) |
+| WSL | `~/developer/foxonar` | Write code and execute it on Linux |
+| Windows | `C:\Users\capypara20\Developer\02_App\foxonar` | Design documents, working notes, Claude Code. cargo can also be used |
 
-- The two are kept in sync through GitHub. Push from one, and pull in the other.
-- Claude can also read the files on the WSL side with the `wsl` command, so code reviews can be done without pushing.
-- Checks on Windows are also done from WSL.
-  - Build for Windows in WSL (the target is `x86_64-pc-windows-gnu`; mingw-w64 is used for linking).
-  - When the resulting .exe is started from WSL, it executes as a Windows program. So with `cargo test --target x86_64-pc-windows-gnu`, the tests execute on Windows.
+Checks on Windows are also done from WSL. An .exe built for Windows and started from WSL runs as a Windows program.
 
 ```bash
 cargo test                                   # on Linux
 cargo test --target x86_64-pc-windows-gnu    # on Windows
 ```
 
-- Note: rust-analyzer in VS Code (WSL) reads the code as Linux code by default, so Windows-only code (`#[cfg(windows)]`) is shown greyed out. When writing the Windows parts, change rust-analyzer's target setting to Windows.
-- The Rust version is pinned in `rust-toolchain.toml` at the top of the repository. In both clones, rustup uses this version. To upgrade, edit this file.
+The Rust version is set in `rust-toolchain.toml`. rustup uses this version in both clones.
 
 ```toml
 [toolchain]
@@ -838,89 +931,203 @@ components = ["rustfmt", "clippy"]
 targets = ["x86_64-pc-windows-gnu"]
 ```
 
-- The default host of rustup on Windows is set to gnu (`rustup set default-host x86_64-pc-windows-gnu`). In the Windows clone too, the 1.98.1 in `rust-toolchain.toml` becomes the gnu toolchain (`1.98.1-x86_64-pc-windows-gnu`). rustup downloads it the first time cargo is executed.
-- Line endings are left to each git's settings (the Windows clone checks out with CRLF, the WSL clone with LF). The contents of the repository are LF, whichever side commits.
-- Of the trial code written before the design, only the icons (`assets/`) and the `build.rs` that embeds the icon in the exe are kept. `Cargo.toml`, `Cargo.lock`, and `src/` are rewritten from `cargo new` in the WSL clone.
-- The git name and email in WSL are the same as on Windows. To log in to GitHub, the Windows git credential manager (Git Credential Manager) is called from WSL.
+On every push and PR, GitHub Actions executes fmt, clippy, and the tests on both Linux and Windows. On Windows, Actions uses its default MSVC build of Rust. Together with the gnu build used locally, both kinds are checked.
+
+Line endings are left to each git config. The contents of the repository are LF.
+
+By default, rust-analyzer shows Windows-only code (`#[cfg(windows)]`) dimmed. When writing such code, change the target setting to Windows.
+
+#### One-time setup
+
+On WSL, execute `sudo apt install mingw-w64`, and set the git name and email to the same as on Windows. Logging in to GitHub uses the Git Credential Manager on Windows.
 
 ```bash
 git config --global user.name capypara20
-git config --global user.email (the same as on Windows)
+git config --global user.email (same as on Windows)
 git config --global credential.helper "/mnt/c/ProgramData/scoop/apps/git/current/mingw64/bin/git-credential-manager.exe"
 ```
 
-- On every push and PR, GitHub Actions executes `cargo fmt --check`, `cargo clippy`, and `cargo test` on both Linux (`ubuntu-latest`) and Windows (`windows-latest`). This is set up once the first code is pushed.
-- Setup (once, at the start): on Ubuntu, `sudo apt install mingw-w64`, apply the git settings above, and create the WSL clone. The Windows target is installed by rustup when it reads `rust-toolchain.toml`.
+On Windows, execute `rustup set default-host x86_64-pc-windows-gnu`. The default MSVC build cannot link without Visual Studio Build Tools.
 
 > **Reasons**
-> - Develop in WSL: Linux is lighter and better suited for development. The target is Windows, so it is also checked on Windows.
-> - Ubuntu-24.04: it already has Rust (1.98.1, the same as Windows), git, and python3, and the experiments during the design (2026-10-20 to 21) worked here too.
->   - Not chosen: archlinux (the current WSL default; it only has the root user, and has neither git nor python3).
-> - Clone in two places: files inside WSL are fast, and Linux watching (inotify) can be tried. Claude Code and the AI tooling (hooks, etc.) can stay in the existing Windows place.
->   - Not chosen: only one clone in WSL (the way Claude Code is used would change, and the `python` the hooks call does not exist on Ubuntu); keep only the Windows clone and work on it from WSL through `/mnt/c` (slow, and WSL tools do not notice files changed on the Windows side, because os events (inotify notifications) do not arrive on `/mnt/c`; experiment on 2026-10-21).
-> - Checks on Windows also from WSL: even with half-written code, it can be checked on Windows without pushing and pulling.
->   - Not chosen: do the Windows checks with cargo in the Windows clone (every check would need a push in WSL and a pull on Windows); check both ways.
-> - Make cargo usable in the Windows clone too: it is fine to have a Rust development environment on Windows as well. With the default host set to gnu, it is the same kind as the usual gnu toolchain, and Visual Studio Build Tools are not needed.
->   - Not chosen: use the MSVC toolchain (install Visual Studio Build Tools; several GB); do not execute cargo in the Windows clone (this was written once, but changed).
-> - Pin the version: prevents the two places from drifting apart when only one side executes `rustup update`.
->   - Not chosen: write `channel = "stable"` (it becomes the latest stable of each place, which can drift); do not put the file.
-> - Do not unify line endings: Rust code works with either CRLF or LF, and the contents of the repository are LF whichever side commits.
->   - Not chosen: use `.gitattributes` to check out with LF in both clones (in the experiments during the design, a `.sh` on the Windows side became CRLF and did not work in WSL).
-> - Keep only the icons and `build.rs` from the trial code: the `Cargo.toml` used eframe (a native screen), which does not fit the design where the core has no screen (2.1).
->   - Not chosen: commit everything and continue in WSL; do nothing (nothing would reach the WSL side).
-> - Use the Windows login: once logged in on Windows, pushing works from WSL too. GitHub login information does not have to be kept separately in two places.
->   - Not chosen: GitHub CLI (`gh auth login`; it needs a separate login from Windows), SSH keys.
-> - Check automatically on both OSes: even if you forget to check on Windows from WSL, you will notice. It also shows whether it works on a real Windows machine, not through this PC's WSL. The repository is public, so it is free.
->   - Not chosen: Linux only; do not set it up.
-> - Verified (2026-10-22):
->   - The Windows git was installed with scoop, and the credential manager (2.8.0) is inside it. Calling it from WSL works, and `git push --dry-run` got through the login (a check that sends nothing).
->   - When `rust-toolchain.toml` was put in the Windows clone and rustup was executed, it installed `1.98.1-x86_64-pc-windows-msvc` (because the default host of rustup on Windows was MSVC). This PC has no Visual Studio Build Tools (neither vswhere nor link.exe), and the MSVC toolchain cannot link, so it was removed.
->   - After setting the default host to gnu and checking with automatic installation turned off (`RUSTUP_AUTO_INSTALL=0`), the Windows clone tried to use `1.98.1-x86_64-pc-windows-gnu`.
->   - Windows has Rust 1.98.1 (`stable-x86_64-pc-windows-gnu`), and VS Code has the WSL extension and rust-analyzer. Ubuntu-24.04 has Rust 1.98.1 (rustup), git 2.43, and python3 3.12.
->   - When a Windows test .exe was started from WSL, it executed as a Windows program (`std::env::consts::OS` is `windows`, and the temporary folder is `C:\Users\…\AppData\Local\Temp`).
->   - Building from WSL with mingw-w64, and embedding the icon with `build.rs`, have not been checked yet (installing mingw-w64 needs the sudo password).
+>
+> Files under `/mnt/c` are not touched directly from WSL because it is slow, and because os events do not arrive when they are changed on the Windows side (experiment on 2026-10-21).
 
-### 9.2 How the program is put together
+### 10.2 How the program is put together
 
-- There is one package, `foxonar`. The parts are modules under `src/lib.rs`, and `src/main.rs` only starts things (reads the config and runs the core).
+There is one package. `main.rs` only starts the program, and the contents go under `lib.rs` so that they can be called from `tests/`.
+
+The most important point is to **separate the rules (`logic/`) from the parts that touch the OS (`sys/`)**. `logic/` touches neither the OS nor the clock, and is given the time from outside. It can therefore be tested without real folders or waiting. If `logic/` uses `sys/`, something is wrong.
 
 ```
-foxonar/
-  Cargo.toml
-  rust-toolchain.toml
-  build.rs
-  src/
-    main.rs   ← only starts things
-    lib.rs    ← brings the parts together
-    …         ← the parts (modules)
-  tests/      ← tests that use lib from outside
+src/
+  main.rs         startup
+  lib.rs
+  conf.rs         reads and checks the config
+  logic/          rules: touches neither the OS nor the clock
+    debounce.rs     debounce
+    known_state.rs  known state
+    trigger.rs      whether a trigger matches
+    pending.rs      pending table and lock. Also decides when to check writing
+  sys/            parts that touch the OS (thin)
+    watch.rs        receives os events and rewrites of the config files
+    scan.rs         reads folders (rescan)
+    settle.rs       checks whether writing has finished
+    lost.rs         checks whether the watched folder still exists
+    exec.rs         starts and stops processes
+    fs_ops.rs       copy, move, delete
+  core_loop.rs    core loop
+  worker.rs       worker: executes steps in order
+  notice.rs       emits and subscribes to notices
+  log/            log writers: SQLite and the app log
 ```
 
-- Concurrency is built with async (tokio).
-  - Parts that are not async (notify, writing to SQLite) execute on their own threads, and are connected with tokio channels (paths for sending messages from one part to another).
-- The state (what is being debounced, the known state, the pending table, the locks) is held only by a single "core loop". It exchanges messages with the other parts through channels.
+- The file names are a guide. They follow the code as written, and this list is updated when they change.
+- The core loop is called `core_loop`, because `core` collides with a name built into Rust.
+- `mod.rs` is not used. Files are laid out like `src/sys.rs` and `src/sys/watch.rs`.
+- Only where Windows and Linux differ, a part is split with `#[cfg(windows)]` and `#[cfg(unix)]`. If it grows, `windows.rs` and `unix.rs` are placed under it.
+
+#### Core loop
+
+Concurrency is built with async (tokio). The state (what is being debounced, the known state, the pending table, the locks) is held only by the one "core loop". It talks to the other parts through channels, which carry messages.
 
 ```
-[receiver] ─os events→    ┐
-[clock]    ─time→         ├→ [core loop] (the state lives only here)
-[workers]  ─run results→  ┘     │
-                                ├─requests runs→ [workers × N]
-                                └─emits notices→ [log writer] → SQLite
+[receiver] ─os events→  ┐
+[clock]    ─time→       ├→ [core loop] (the state is only here)
+[worker]   ─run result→ ┘     │
+                              ├─asks for a run→ [worker × N]
+                              └─emits notices→  [log writer] → SQLite
 ```
 
-  - The core loop handles the messages it receives one at a time.
-  - Nothing heavy is done inside the loop. Rescans (reading folders), exec, and writing to SQLite are done by parts outside the loop, which send the results back as messages.
-  - Notices are emitted by the core loop, and the log writer and others subscribe to them (2.2).
-- The rule parts (how debounce merges, how renames and moves are merged, the pending table, whether something matches a trigger, and so on) are written without touching the OS, with the time passed in from outside. The parts that touch the OS (receiving os events, reading folders, executing processes, SQLite) are kept thin and separate from the rule parts.
-  - The tables in this design document (5.4, 5.5, 5.6, 5.9, etc.) become automated tests as they are.
+Everything that reaches the loop is put into one enum and received through one channel. The order of arrival is then unique, and tests can reproduce the same order.
+
+```rust
+enum Message {
+    OsEvents(…),                 // from the receiver
+    ScanDone { … },              // result of a rescan
+    Settled { path, done },      // result of checking writing
+    Lost { folder, … },          // result of checking for a lost folder
+    RunFinished { run_id, result },
+    ConfigChanged(…),            // config reload
+    Stop,                        // signal to stop
+}
+```
+
+Nothing heavy is done inside the loop. Reading folders, starting programs, and writing to SQLite are left to the parts outside, and the results are received as messages. Parts that are not async (notify, SQLite) run on their own threads.
+
+For example, when `report.xlsx` is in the pending table, the loop asks `settle.rs` to check it. If the answer is "still open", it asks again after the interval decided by `pending.rs`.
+
+The loop sleeps until the next deadline. It asks `logic/` for the deadlines, such as when a debounce time ends. If there is no deadline, it sleeps until something arrives.
+
+```rust
+loop {
+    select! {
+        msg = rx.recv() => { /* handle what arrived */ }
+        _ = sleep_until(next_deadline) => { /* give the current time to logic */ }
+    }
+}
+```
 
 > **Reasons**
-> - One package: with one Cargo.toml, there is nothing to get lost in. As a lib, the parts can be called from the tests in `tests/`. cat-watcher, built earlier, was also one package with modules side by side.
->   - Not chosen: split into a workspace from the start (`foxonar-core`, `foxonar`, `foxonar-web`; the compiler would guarantee that the core does not depend on the screen or the CLI, but there would be more Cargo.toml files and more to learn); only `main.rs` (the parts could not be called from `tests/`).
-> - tokio: the core waits for many things at the same time (os events, the debounce time per path, the write checks per pending table row, calming down after an overflow, checking whether a watched folder was lost, the end of executing processes, time limits, the stop signal and the grace period, changes to the config file, and connections to the Web UI in stage 4). It has the clock, time limits, and stop signals (`timeout`, `select!`) ready to use, and the tools for the Web UI (axum, etc.) also need tokio. cat-watcher also used tokio. It also fits the end of the learning order (the ROADMAP of thread-async-learn: synchronous → threads → epoll → hand-written Future → tokio → reading cat-watcher).
->   - Not chosen: threads (std; managing deadlines by hand for each thing being waited for, and tokio would be needed when the Web UI is added); start with threads and move to tokio in stage 4 (moving would mean rewriting).
-> - One loop holds the state: the state is changed in only one place, so there are no bugs from fighting over locks (Mutex). Messages are handled one at a time in the order they arrive, so tests can reproduce the same order as many times as needed.
->   - Not chosen: share the state with `Arc<Mutex<…>>` and let each part lock and touch it (getting the lock order wrong makes it hang, and the order of changes differs on every execution).
-> - Separate the rule parts from the OS and the clock: the tables in this design document can be tested instantly, with the same result every time, without real folders or real waiting. How os events arrive differs slightly every time, even for the same action (the experiments during the design).
->   - Not chosen: test the rule parts with real folders and a real clock as well.
-> - Verified (2026-10-22): cat-watcher (about 11,000 lines) was one package with modules side by side (`watcher.rs`, `router.rs`, `logger/`, `platform/`, etc.), used tokio, and pointed to a fork of notify with `path`.
+>
+> The state is held in only one place to avoid the bugs that come from competing for locks (Mutex).
+>
+> tokio is used because there are many things to wait for, and it has the tools for time limits and stop signals. The tools for the Web UI that will be added later (axum, etc.) need it too.
+
+### 10.3 SQLite and IDs
+
+There is one SQLite file, `foxonar.db`. It has the following tables.
+
+| Table | Contents |
+|---|---|
+| `detection_log` | [Detection log](#82-columns-and-ids) |
+| `run_log` | [Run log](#82-columns-and-ids), and columns for continuing after a restart |
+| `pending` | Pending table |
+| `known_state` | Known state |
+| `folders` | For each watched folder, the settings when it was last watched |
+| A small table | The last detection ID and run ID assigned |
+
+Writes that span two tables are put into one transaction. For example, when firing, deleting the row from `pending` and adding a row to `run_log` are written together. Even if it crashes in the middle, it never ends up with only one of them.
+
+#### `known_state` (known state)
+
+| Watched folder ID | Path | File or folder | Size | Modification time |
+|---|---|---|---|---|
+| inbox | `C:\in\cat.jpg` | file | 52 KB | 10:01 |
+| inbox | `C:\in\photos\` | folder | | 09:00 |
+| hidden-ok | `C:\in\.secret` | file | 1 KB | 08:00 |
+
+Rows are identified by the pair of watched folder ID and full path. Even if two watched folders with different conditions look at the same place, they are remembered separately.
+
+#### `folders` (settings when last watched)
+
+This keeps the path, watch depth, and conditions of each watched folder, and the number the OS gives to the folder. At startup, they are compared with the current state to notice the following two things.
+
+- The settings changed while stopped ([5.7 While stopped, and the known state](#57-while-stopped-and-the-known-state))
+- It was replaced by a different folder ([5.8 When a watched folder is lost](#58-when-a-watched-folder-is-lost))
+
+#### `pending` (pending table)
+
+| Column | Contents |
+|---|---|
+| Row number | The order of entering the pending table. When there are several rows for the same path, they fire in this order |
+| Watched folder ID, path | The target path |
+| Old path | Only for rename and move rows |
+| Start, end | "Absent" or "present" |
+| Boundary | Whether it is a rename or move row |
+| First and last detection ID | The range of changes that were merged |
+| Matched triggers | Triggers that matched any of the merged changes. Used for writing an ignored row when they no longer match after merging again |
+
+#### Columns added only to `run_log`
+
+The following columns are used to continue runs that have not started, at the next start, with the config they were fired with. They are not shown on the screen.
+
+| Column | Contents |
+|---|---|
+| Firing group | The same number for the runs created by the same firing |
+| Dependencies | The runs in the same group that this run waits for |
+| Copy of the job | The contents of the job when it fired (steps, time limits, etc.) |
+
+#### How IDs are assigned
+
+The core loop assigns detection IDs and run IDs as serial numbers: 1, 2, 3, and so on. This way it does not have to wait for an answer from SQLite.
+
+The last number assigned is remembered, and numbering continues from there at startup. Numbers are not reused even when old rows are deleted. If the core crashes before writing, numbers can be skipped, but they never overlap.
+
+### 10.4 Crates used
+
+They are not all added at the beginning, but one at a time when the code needs them.
+
+| Crate | Used for |
+|---|---|
+| tokio | Concurrency |
+| notify 8.2 | Receiving os events |
+| serde and toml | Reading the config files |
+| globset and regex | Globs and regular expressions in filters |
+| rusqlite | Detection log and run log. `bundled` builds SQLite in |
+| clap | Command arguments |
+| tracing | App log |
+| thiserror | Writing the kinds of error |
+
+> **Reasons**
+>
+> confy is not used for reading the config files because, when a file does not exist, it writes out an empty config on its own and starts. It also does not show which line has a mistake (checked with 2.0.0).
+
+### 10.5 How the implementation proceeds
+
+It is built in four parts, in this order.
+
+| Order | Name | What is built |
+|---|---|---|
+| 1 | Minimal flow | With one watched folder, one trigger, and one exec: receive os events → debounce → detection log → run → run log. Works on both Windows and Linux |
+| 2 | Waiting | Pending table, lock, settle |
+| 3 | Continuing after a stop | Known state, rescan, stopping |
+| 4 | Screen and service | Web UI, CLI, desktop notifications, service |
+
+The details from part 2 on, such as where to put dependencies and built-in steps, will be decided after the minimal flow is finished.
+
+The minimal flow is finished when the following three are in place.
+
+1. The script for manual testing passes on both Linux and Windows. For example, when `cat.jpg` is put in `inbox`, rows appear in the detection log and the run log, and `thumb_cat.jpg` is created.
+2. The automated debounce tests (the table of seven cases in [5.3 How debounce merges](#53-how-debounce-merges)) pass on both Linux and Windows.
+3. fmt, clippy, and the tests pass in GitHub Actions.
