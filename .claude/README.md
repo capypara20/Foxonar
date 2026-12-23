@@ -66,7 +66,7 @@ flowchart TD
 | エージェント term-guardian | [agents/term-guardian.md](agents/term-guardian.md) | 用語の番人（読むだけ） |
 | エージェント design-verifier | [agents/design-verifier.md](agents/design-verifier.md) | 設計の検証役（読むだけ）。書いた本人とは別の目 |
 | フック | [settings.json](settings.json)、[hooks/](hooks/) | 上の図のとおり自動で動く |
-| 作業メモ | [notes.md](notes.md) | 状態ファイル。会話が要約されても続きができる。設計の話だけ |
+| 作業メモ | [notes.md](notes.md) | 状態ファイル。次の会話で要ることだけを書く。設計の話だけ |
 | 作業メモ（AI の基盤） | [notes-ai.md](notes-ai.md) | このしくみ自体の話 |
 
 ## 使い方
@@ -77,7 +77,7 @@ Claude Code の入力欄で、スラッシュに続けてスキルの名前を�
 |---|---|---|
 | `/grill` | 「設計を詰めたい」「次を決めよう」 | 決めることの木を作り、聞ける問いから 4 問ずつ聞く → 決まったら設計書などへすぐ書く → 具体例で試す |
 | `/doc-check` | 「矛盾はない？」 | スクリプト → エージェント 2 人 → 報告を保存 → 裏取り → 報告（判断が要るものは、具体例つきで 4 問ずつ聞く） |
-| `/save-notes` | 「ここまでをメモして」 | notes.md に書き足し、「まだやっていないこと」を直す |
+| `/save-notes` | 「ここまでをメモして」 | notes.md の「今の状態」と「まだやっていないこと」を直し、終わったものを消す |
 | `/commit` | 「コミットして」 | メッセージを作り、形式を確かめ、Roze の OK のあとでコミット |
 
 ターミナルで直接確かめることもできます。
