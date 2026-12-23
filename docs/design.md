@@ -2,7 +2,7 @@
 
 > **Note:** This is an English translation of [design.ja.md](design.ja.md).
 > The Japanese version is authoritative. If the two disagree, follow the Japanese version.
-> Last synced: 2026-12-23.
+> Last synced: 2026-12-24.
 > Terms follow the [glossary](glossary.md). See its translation notes ("watched folder", and when the verb "run" is avoided).
 
 Foxonar is an app that automatically starts the work you have set up when a file arrives in a folder. It logs what arrived, when, and what was executed. When something was not executed, you can find out why.
@@ -142,7 +142,7 @@ When a signal to stop arrives (from the Web UI, the CLI, stopping the service, r
 | State at that time | What happens |
 |---|---|
 | A run that is executing | Waits for it to finish, but only for a set grace period. After that, stops it and records the result as "interrupted" |
-| A run that has fired but not started | Not started, even if there is room during the grace period. Continues at the next start |
+| A run that has fired but not started | Not started during the grace period, even if the concurrency limit has room or its dependencies succeed. Continues at the next start |
 | A path waiting in the pending table | Not fired. Continues waiting at the next start |
 
 Anything that has not started is written to SQLite immediately, when it enters the pending table and when it fires. It therefore remains even if the core crashes. The contents of the jobs at the time of firing are also kept in SQLite, so that after the next start they execute with the config they were fired with.
@@ -425,7 +425,7 @@ When merging, it looks only at **whether the file existed at the start and at th
 
 Only the last row keeps two changes, so that the detection log shows that the file was there, if only for a moment. No job is executed ([6.3 What waits in the pending table](#63-what-waits-in-the-pending-table)).
 
-The debounce time is counted again from the last os event. A gap longer than that makes a separate change. The debounce time can be set for each watched folder, and 0 means no merging.
+The debounce time is counted again from the last os event. Foxonar keeps waiting while writing continues, so copying a large file also becomes a single create. A gap longer than that makes a separate change. The debounce time can be set for each watched folder, and 0 means no merging.
 
 Renames and moves are not merged here ([5.4 How renames and moves are merged](#54-how-renames-and-moves-are-merged)).
 
@@ -578,7 +578,8 @@ An "appeared again" row is left in the detection log, and the app log and the We
 |---|---|
 | The watched folder does not exist | Starts with it as lost. The other watched folders are watched as usual |
 | The same folder as before exists | Follows the user's choice for [what happened while stopped](#57-while-stopped-and-the-known-state) |
-| It has been replaced by a different folder | The same as "When it appears again" |
+| The path in the config is the same, but it has been replaced by a different folder | The same as "When it appears again" |
+| The path in the config was changed | Handled as in [When the settings of a watched folder change](#when-the-settings-of-a-watched-folder-change) |
 | A new watched folder appears later | Follows the user's choice for [when there is no known state](#57-while-stopped-and-the-known-state) |
 
 For example, even if the USB stick is swapped while the core is stopped, the files on the previous stick do not become deletes. The "also delete from the cloud" trigger therefore does not fire.
@@ -599,7 +600,7 @@ When a watched folder is renamed, for the few seconds until it is noticed, what 
 
 This chapter covers everything from checking a detected change against the triggers to firing.
 
-"Ignored" here means that nothing fires, and that the reason is recorded in the run log, one row for each job that would have been executed. This way, the run log always shows why a job was not executed. The list of reasons is in [8.2 Columns and IDs](#82-columns-and-ids).
+"Ignored" here means that nothing fires, or that a run that has already fired is not started, and that the reason is recorded in the run log. When nothing fired, one row is written for each job that would have been executed. After firing, the result in the row of that run is changed to "ignored". This way, the run log always shows why a job was not executed. The list of reasons is in [8.2 Columns and IDs](#82-columns-and-ids).
 
 ### 6.1 Renames, moves, and filters
 
@@ -689,7 +690,7 @@ Renames and moves go into the row for the new path. A row that was waiting under
 
 ### 6.4 When writing does not finish
 
-Foxonar keeps waiting until writing finishes, because starting in the middle would use a half-written file.
+Foxonar keeps waiting until writing finishes. The same applies when writing continues during debouncing, and when waiting for the contents of a folder to be complete. Starting in the middle would use a half-written file.
 
 After a set time, the app log and the Web UI report that it is still waiting. No worker is used while waiting, so runs for other paths are not held up.
 
@@ -709,11 +710,11 @@ When several triggers match the same path, their firings are started one at a ti
 
 When a step fails, the remaining steps are not executed and the run fails. This prevents, for example, deleting the original file in the next step after the copy failed.
 
-When the run of a dependency did not succeed, whether it failed or was ignored, the later job is not started and is ignored, with the reason "a dependency did not succeed". When dependencies continue as A → B → C, C is not started either. A job can have several dependencies, and starts when all of them have succeeded.
+When the run of a dependency did not succeed, whether it failed, was ignored, or was interrupted (and is not redone automatically), the later job is not started and is ignored, with the reason "a dependency did not succeed". When dependencies continue as A → B → C, C is not started either. A job can have several dependencies, and starts when all of them have succeeded.
 
 #### Concurrency
 
-There are two concurrency limits, a global one and a per-job one. When a limit is reached, runs wait, and start when there is room. Waiting does not turn a run into an ignore.
+There are two concurrency limits, a global one and a per-job one. When a limit is reached, runs wait, and start when there is room. A run is never ignored because it had to wait for a limit.
 
 The per-job limit is for jobs that cause trouble when two of them execute at once, such as jobs that append to the same CSV.
 
@@ -871,7 +872,7 @@ stateDiagram-v2
   [*] --> ignored: matched a trigger but did not fire
 ```
 
-A run log row is written when it fires, and its result is rewritten as it goes. The Web UI can therefore also show the runs that are executing and waiting now. A row left as "executing" because the core crashed is changed to "interrupted" at the next start.
+A run log row is written when it fires, and its result is rewritten as it goes. The Web UI can therefore also show the runs that are executing and waiting now. "Waiting" here means waiting to start after firing, which is different from the pending table, where paths wait before firing. A row left as "executing" because the core crashed is changed to "interrupted" at the next start.
 
 #### Reasons for an ignore
 
@@ -881,7 +882,7 @@ A run log row is written when it fires, and its result is rewritten as it goes. 
 | a delete made by a run (run 42) | A delete trigger matched a file that a job moved or deleted |
 | created and then deleted (detections 109–110) | It came and disappeared right away |
 | after merging again, it no longer matched the trigger (detections 302–303) | It changed again while waiting |
-| after reloading the config, the trigger was gone | The config changed while waiting |
+| after reloading the config, the trigger was gone (or no longer matched) | The config changed while waiting in the pending table |
 | the watched folder was lost | A USB stick was removed while waiting, etc. |
 | the target path does not exist | The file was gone just before starting |
 | a dependency did not succeed (run 43) | A job that should be executed first failed, etc. |
@@ -959,7 +960,7 @@ On Windows, execute `rustup set default-host x86_64-pc-windows-gnu`. The default
 
 There is one package. `main.rs` only starts the program, and the contents go under `lib.rs` so that they can be called from `tests/`.
 
-The most important point is to **separate the rules (`logic/`) from the parts that touch the OS (`sys/`)**. `logic/` touches neither the OS nor the clock, and is given the time from outside. It can therefore be tested without real folders or waiting. If `logic/` uses `sys/`, something is wrong.
+The most important point is to **separate the rules (`logic/`) from the parts that touch the OS (`sys/`)**. `logic/` touches neither the OS nor the clock, and is given the time from outside. It can therefore be tested without real folders or waiting, and the tables in chapters 5 and 6 become automated tests as they are. If `logic/` uses `sys/`, something is wrong.
 
 ```
 src/
