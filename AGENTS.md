@@ -25,7 +25,7 @@ Foxonar で作業する AI エージェント（Claude Code、GitHub Copilot、C
 | [docs/design.ja.md](docs/design.ja.md) | 設計書（**正本**）。決まった「どうやるか」。知らないと決定をひっくり返しそうな理由だけ、節の最後の `> **理由**` の枠に書く。頭に「決まったことの要約」。章の中は 1.1 のような小番号で区切る |
 | [docs/design.md](docs/design.md) | 設計書の英訳。区切りごとに追いつかせる |
 | [docs/todo.ja.md](docs/todo.ja.md) | 宿題一覧。まだ決めていないことと、その案。いつ決めるかで分ける（最小の流れ、あとで、実装してから、いつか） |
-| [docs/flow/flow.html](docs/flow/flow.html) | 図つきのページ。設計書の例を、流れの図の上で 1 段ずつ追う（ブラウザで開く）。下に「トリガーとジョブのしくみ」の節もある。見取り図で、正本ではない。設計書を変えたら、例が食い違っていないか確かめる。見た目は `flow.css`、例と図の中身は `flow-data.js`（設計書の節の題も持つので、見出しを変えたら直す）、動かすところは `flow.js` |
+| [docs/flow/flow.html](docs/flow/flow.html) | 図つきのページ。3 つの例を、動く図で 1 段ずつ追う（ブラウザで開く）。見取り図で、正本ではない。細かい決まりや特別な場面は足さず、設計書へのリンクにする。設計書を変えたら、例が食い違っていないか確かめる。見た目は `flow.css`、例と図の中身は `flow-data.js`（設計書の見出しも持つので、見出しを変えたら直す）、動かすところは `flow.js` |
 | [.claude/notes.md](.claude/notes.md) | 作業メモ。次の会話で要ることだけ（進め方、今の状態、「まだやっていないこと」） |
 | [.claude/notes-ai.md](.claude/notes-ai.md) | AI の基盤（この説明書、スキル、エージェント、フック、`scripts/`）の作業メモ。設計の話（notes.md）とは分けて書く |
 | [scripts/doc_check.py](scripts/doc_check.py) | 文書の突き合わせスクリプト（下の「確かめ方」） |

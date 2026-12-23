@@ -11,6 +11,8 @@ AI と回すしくみ（AGENTS.md、CLAUDE.md、`.claude/` のスキル・エー
 - grill の問いは、1 回に 4 問まで。残りの数を先に言い、「次に回す」を選べるようにすると進みやすかった
 - 2 つの会話で同じ文書を同時に直すと、作業メモと AGENTS.md がぶつかりやすい。書く会話は worktree を分ける
 - `docs/archive/`（昔の議論の記録）は git に入っていない。要るときは `git show 6fb7703:docs/archive/decisions-2026-10.ja.md`
+- 図つきのページは、Linux の PC では、イメージ `browser-check:local` の中のブラウザ（Chromium・Firefox・WebKit）で確かめられる。Python の playwright で動かし、画面も撮れる
+  - 無くなったら、`mcr.microsoft.com/playwright/python:v1.66.1-noble` に `pip install --break-system-packages playwright==1.66.1` を足して作り直す（版をそろえないと、ブラウザが見つからない）
 
 ## まだやっていないこと
 
