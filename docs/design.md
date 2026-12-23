@@ -283,7 +283,7 @@ Where `${path}` or the like is written, it is replaced with a value for each run
 | Placeholder | Value | Example of use |
 |---|---|---|
 | `${path}` | `C:\in\photos\cat.jpg` | Pass the target path to a program |
-| `${dir}` | `C:\in\photos` | Write the result in the same folder (`${dir}\thumb_${name}`) |
+| `${dir}` | `C:\in\photos` | Write to the same folder with a different extension (`${dir}\${stem}.webp`) |
 | `${name}` | `cat.jpg` | Report only the name |
 | `${stem}` | `cat` | Write out with another extension (`${stem}.webp`) |
 | `${ext}` | `jpg` (without the dot; empty if there is no extension) | Write to different places by extension |
@@ -328,9 +328,11 @@ jobs = ["thumbnail"]          # jobs below in this file
 id = "thumbnail"
 name = "Thumbnail"
 steps = [
-  { exec = "magick", args = ['${path}', '-resize', '200x200', '${dir}\thumb_${name}'] },
+  { exec = "magick", args = ['${path}', '-resize', '200x200', 'C:\thumbs\${name}'] },
 ]
 ```
+
+Create the output folder `C:\thumbs` beforehand, outside the watched folder. If `*.jpg` files are written inside the watched folder, they match the same trigger, and the job executes over and over ([6.2 Changes made by Foxonar itself](#62-changes-made-by-foxonar-itself)).
 
 The minimal flow reads the following keys. The other keys will be decided when their features are built.
 
@@ -1131,6 +1133,6 @@ The details from part 2 on, such as where to put dependencies and built-in steps
 
 The minimal flow is finished when the following three are in place.
 
-1. The script for manual testing passes on both Linux and Windows. For example, when `cat.jpg` is put in `inbox`, rows appear in the detection log and the run log, and `thumb_cat.jpg` is created.
+1. The script for manual testing passes on both Linux and Windows. For example, when `cat.jpg` is put in `inbox`, rows appear in the detection log and the run log, and a reduced `cat.jpg` is created in the output folder outside the watched folder.
 2. The automated debounce tests (the table of seven cases in [5.3 How debounce merges](#53-how-debounce-merges)) pass on both Linux and Windows.
 3. fmt, clippy, and the tests pass in GitHub Actions.
