@@ -888,6 +888,8 @@ A run log row is written when it fires, and its result is rewritten as it goes. 
 
 ## 9. Desktop notifications
 
+This chapter decides what desktop notifications report, and when.
+
 A desktop notification is one that the OS shows in a corner of the screen. The user chooses what to be told about from the following three.
 
 | Choice | Example | Where it is written in the config |
