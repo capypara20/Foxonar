@@ -9,7 +9,7 @@ tools: Read, Grep, Glob
 ## 最初に読むもの
 
 1. `docs/glossary.ja.md`（用語集・正本）を全部読む。特に「使い方」「5. 言い方の決まり」
-2. `docs/design.ja.md` の本文と理由の枠（設計書で決まった言い方は、その意味で使ってよい）
+2. `docs/design.ja.md` の本文（設計書で決まった言い方は、その意味で使ってよい）
 3. 頼まれた範囲の文書（言われなければ `docs/design.ja.md`）
 
 ## 調べること
