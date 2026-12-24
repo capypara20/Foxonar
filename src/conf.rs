@@ -12,7 +12,7 @@ pub struct BaseConf {
 #[derive(Debug, Deserialize)]
 pub struct JobTriggerConf {
     /// Trigger 設定構造体
-    /// トリガーの無い監視フォルダを書いてよい（設計書 4.3）ので、書かなければ空にする
+    /// トリガーの無い監視フォルダを書いてよい（設計書 4.3「設定の部品のつながり」）ので、書かなければ空にする
     #[serde(default)]
     pub trigger: Vec<TriggerConf>,
     /// Job 設定構造体（トリガーが無ければ、ジョブも無くてよい）
@@ -132,13 +132,13 @@ mod tests {
         assert_eq!(conf.folder[0].name, Some("受信箱".to_string()));
         assert_eq!(conf.folder[0].path, "/home/roze/in");
         assert_eq!(conf.folder[0].max_depth, 2);
-        // name は書かなくてよい（4.3）
+        // name は書かなくてよい（設計書 4.3「設定の部品のつながり」）
         assert_eq!(conf.folder[1].name, None);
-        // 0 は「制限なし」の意味だが、読んだ時点では 0 のまま届く（4.3）
+        // 0 は「制限なし」の意味だが、読んだ時点では 0 のまま届く（設計書 4.3「設定の部品のつながり」）
         assert_eq!(conf.folder[1].max_depth, 0);
     }
 
-    // 設計書 9.6 の foxonar.toml の例が読めるか。'…' で囲んだ Windows のパスは、\ がそのまま残る
+    // 設計書 4.5「設定ファイルの形」の foxonar.toml の例が読めるか。'…' で囲んだ Windows のパスは、\ がそのまま残る
     #[test]
     fn read_design_example_foxonar() {
         let text = r#"
@@ -152,7 +152,7 @@ mod tests {
         assert_eq!(conf.folder[0].path, r"C:\in");
     }
 
-    // max_depth は必ず書く。書かなければ読み込みの失敗（9.6）
+    // max_depth は必ず書く。書かなければ読み込みの失敗（設計書 4.5「設定ファイルの形」）
     #[test]
     fn missing_max_depth_is_error() {
         let text = r#"
@@ -166,7 +166,7 @@ mod tests {
 
     // ---- hooks.toml：トリガー ----
 
-    // 設計書 9.6 の hooks.toml の例が、トリガーとジョブを 1 つのファイルに書いたまま読めるか
+    // 設計書 4.5「設定ファイルの形」の hooks.toml の例が、トリガーとジョブを 1 つのファイルに書いたまま読めるか
     #[test]
     fn read_design_example_hooks() {
         let text = r#"
@@ -240,7 +240,7 @@ mod tests {
         );
     }
 
-    // フィルタは regex でも書ける。書かなければ None（9.6）
+    // フィルタは regex でも書ける。書かなければ None（設計書 4.5「設定ファイルの形」）
     #[test]
     fn read_filter_regex_and_none() {
         let text = r#"
@@ -279,7 +279,7 @@ mod tests {
         assert!(result.is_err());
     }
 
-    // glob と regex の両方は書けない（9.6）
+    // glob と regex の両方は書けない（設計書 4.5「設定ファイルの形」）
     #[test]
     fn both_glob_and_regex_is_error() {
         let text = r#"
@@ -294,7 +294,7 @@ mod tests {
         assert!(result.is_err());
     }
 
-    // トリガーの無い監視フォルダを書いてよい（4.3）ので、hooks.toml が空でも読める
+    // トリガーの無い監視フォルダを書いてよい（設計書 4.3「設定の部品のつながり」）ので、hooks.toml が空でも読める
     #[test]
     fn empty_hooks_is_ok() {
         let hooks: JobTriggerConf = toml::from_str("").unwrap();
@@ -307,7 +307,7 @@ mod tests {
     // ステップは書いた順に並ぶ
     #[test]
     fn read_job() {
-        // { } の中の改行と、最後の , は TOML 1.1 の書き方（9.6）
+        // { } の中の改行と、最後の , は TOML 1.1 の書き方（設計書 4.5「設定ファイルの形」）
         let text = r#"
             [[job]]
             id = "thumbnail"
@@ -332,11 +332,11 @@ mod tests {
             vec!["${path}", "-resize", "200x200", "${dir}/thumb_${name}"]
         );
         assert_eq!(j.steps[1].exec, "upload");
-        // ジョブだけで、トリガーが無くても読める（4.3）
+        // ジョブだけで、トリガーが無くても読める（設計書 4.3「設定の部品のつながり」）
         assert!(hooks.trigger.is_empty());
     }
 
-    // args は書かなくてよい。書かなくても、空の配列を書いても、同じ「引数なし」になる（9.6）
+    // args は書かなくてよい。書かなくても、空の配列を書いても、同じ「引数なし」になる（設計書 4.5「設定ファイルの形」）
     #[test]
     fn args_can_be_omitted() {
         let text = r#"

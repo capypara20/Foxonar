@@ -69,7 +69,7 @@ def main() -> int:
             names = "、".join(sorted(p.relative_to(ROOT).as_posix() for p in files))
             reasons.append(
                 f"作業メモ（.claude/{notes.name}）が、文書の変更（{names}）より古いです。"
-                "決まったことがあれば save-notes スキルで書き足してください。"
+                "今の状態や「まだやっていないこと」が変わったなら、save-notes スキルで直してください。"
                 "言い回しの直しだけなら、更新は要りません（そのまま終わってよい）。"
             )
 

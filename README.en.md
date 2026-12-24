@@ -6,10 +6,10 @@
 
 <p align="center"><a href="README.md">日本語</a> | English</p>
 
-Foxonar is a resident app that watches folders, detects when files arrive, change, or disappear, and starts the jobs you have set up (copy, move, starting a program, and so on). It is written in Rust.
+Foxonar is an app that automatically starts the work you have set up (copy, move, starting a program, and so on) when a file arrives in a folder. It logs what arrived, when, and what was executed, and when something was not executed, you can find out why. It is written in Rust.
 
 > [!NOTE]
-> **Foxonar is in the design phase.** There is no working program yet. What has been decided so far is in the [design document](docs/design.md).
+> **Development has only just started.** So far, it can watch a folder and display changes; jobs are not executed yet. What has been decided is in the [design document](docs/design.md).
 
 ## Example
 
@@ -28,30 +28,30 @@ the results go to the run log, which you can view in the browser (Web UI)
 
 ## Planned features
 
-- **Watch**: Windows and Linux (including servers without a screen). For each watched folder, choose how deep to watch and whether to include hidden files.
-- **Tell changes apart**: create, modify, delete, rename, and move. Even when the OS reports many small notifications (copying a large file, saving in Word), they are merged into one change.
-- **Wait**: jobs start only after writing has finished. When a whole folder is copied in, Foxonar waits until its contents are complete.
-- **Execute**: copy, move, delete, and starting a program (exec). No shell is involved, so a file name is never executed as a command.
-- **Record**: every detected change goes to the detection log, and every job result to the run log. Even without jobs, you can check what files arrived. When a job did not execute, the run log tells you why.
-- **Notify**: choose which of "arrived", "succeeded", and "failed" to show as desktop notifications.
-- **Configure**: a TOML file. It can also be edited from the browser, and is reloaded automatically when it changes.
+- It works on Windows and Linux (including servers without a screen) and watches folders. For each watched folder, you can choose how deep to watch and whether to include hidden files.
+- It tells create, modify, delete, rename, and move apart. When copying a large file or saving in Word, the OS sends many small reports, but they are merged into one change.
+- Jobs start after writing has finished. When a whole folder is copied in, Foxonar waits until its contents are complete.
+- Jobs can copy, move, and delete, and can start programs (exec). No shell is involved, so a file name is never executed as a command.
+- Every detected change is kept in the detection log, and every job result in the run log. Even without jobs, you can check what files arrived. When a job was not executed, the run log tells you why.
+- You can choose which to be told about by desktop notification: when a file arrives, when a job succeeds, and when it fails.
+- The config is written in TOML files. It can also be edited from the browser, and is reloaded automatically when it is rewritten.
 
 ## Documents
 
 | Document | Contents |
 |---|---|
-| [Design document](docs/design.md) ([Japanese](docs/design.ja.md)) | How things are done, as decided, and why |
+| [Design document](docs/design.md) ([Japanese](docs/design.ja.md)) | How things are done, as decided |
 | [Glossary](docs/glossary.md) ([Japanese](docs/glossary.ja.md)) | The meaning of the words used in Foxonar |
 | [To-do list](docs/todo.ja.md) (Japanese only) | What is not decided yet, and the proposals |
-| [Flow page](docs/flow.html) (Japanese only) | Follows the design document's examples step by step on a flow diagram. GitHub shows it as HTML source, so clone or download it and open it in a browser |
+| [Flow page](docs/flow/flow.html) (Japanese only) | Follows three examples step by step on an animated diagram. GitHub shows it as HTML source, so clone or download it and open it in a browser |
 
-- The Japanese documents are authoritative. If a translation disagrees, follow the Japanese version.
+The Japanese documents are authoritative. If a translation disagrees, follow the Japanese version.
 
 ## Development
 
-- Language: Rust 1.98.1 (pinned in `rust-toolchain.toml`)
-- Developed mainly in WSL (Ubuntu-24.04); Windows builds are also made from WSL. See [design document 9.1](docs/design.md#91-development-setup).
-- Designed together with AI agents (Claude Code, etc.). The instructions for AI agents are in [AGENTS.md](AGENTS.md) (Japanese).
+Foxonar uses Rust 1.98.1 (set in `rust-toolchain.toml`). It is developed mainly in WSL (Ubuntu-24.04), and Windows builds are also made from WSL. See [10.1 Development setup](docs/design.md#101-development-setup) in the design document.
+
+It is designed together with AI agents (Claude Code, etc.). The instructions for AI agents are in [AGENTS.md](AGENTS.md) (Japanese).
 
 ## License
 

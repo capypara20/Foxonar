@@ -2,12 +2,12 @@
 
 > **Note:** This is an English translation of [glossary.ja.md](glossary.ja.md).
 > The Japanese version is authoritative. If the two disagree, follow the Japanese version.
-> Last synced: 2026-10-22.
+> Last synced: 2026-12-23.
 > Related: [design document](design.md) (how things are done, and why they were decided that way), [to-do list](todo.ja.md) (what is not decided yet; Japanese only)
 >
 > **Translation notes:** In English prose, 監視フォルダ is written "watched folder" (its English name in code and config is `folder`). For jobs, steps, and programs, the verb "run" is avoided so that it is not confused with the term "run"; "execute" or "start" is used instead. It is still used for Foxonar itself, as in "while the core is running".
 
-Terms used in Foxonar. Design discussions and the implementation (type names and config keys) use the words defined here.
+This document defines the terms used in Foxonar. Design discussions and the implementation (type names and config keys) use the words defined here.
 
 ## How to use this glossary
 
@@ -82,7 +82,7 @@ flowchart TD
 - A dotted arrow (⇢) means "a kind of it".
 - A thick arrow (⇒) means "while running, this produces the next one".
 - Mechanism terms such as worker, lock, pending table, settle, and notice do not fit in the diagram, so they appear only in the tables.
-- How the parts and records connect (the logs the core writes, how the CLI talks to the core, and so on) is shown in the diagram in chapter 2 of the [design document](design.md).
+- How the parts and records connect (the logs the core writes, how the CLI talks to the core, and so on) is shown in the diagram in [2.1 Parts](design.md#21-parts) of the design document.
 - The diagram is written in Mermaid. GitHub renders it as a diagram.
 
 ## 1. Basic words

@@ -28,7 +28,7 @@ pub fn main() -> Result<(), Box<dyn Error>> {
 
     // 監視開始。_watcher は使わないが、捨てると見張りが止まるので持ち続ける
     let (_watcher, rx) = watch::start(&target_path)?;
-    // デバウンス時間は仮に 500ms（既定の値は宿題一覧 4.5 で決める）
+    // デバウンス時間は仮に 500ms（既定の値は宿題一覧の「デバウンス時間」で決める）
     let mut debouncer = Debouncer::new(Duration::from_millis(500));
 
     loop {

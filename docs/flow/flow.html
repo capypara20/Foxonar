@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Foxonar の動きの流れ</title>
+<link rel="stylesheet" href="flow.css">
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Foxonar の動きの流れ</h1>
+    <p>フォルダに届いたファイルが、どう進んで作業（ジョブ）が走るかを、例で追う。</p>
+  </header>
+
+  <nav class="picker" id="picker" aria-label="例"></nav>
+  <p class="setup" id="setup"></p>
+
+  <section class="card diagram" aria-label="流れの図">
+    <svg id="flow" role="group" aria-label="OS イベントからランログまでの流れの図"></svg>
+    <p class="info" id="info"></p>
+  </section>
+
+  <section class="card step">
+    <div class="text" id="step" aria-live="polite"></div>
+    <div class="log" id="log"></div>
+    <div class="nav">
+      <button class="btn primary" id="play"></button>
+      <button class="btn" id="prev">◀ 前へ</button>
+      <button class="btn" id="next">次へ ▶</button>
+      <div class="dots" id="dots"></div>
+    </div>
+  </section>
+
+  <footer>
+    <p>このページは見取り図である。正本は<a href="https://github.com/capypara20/Foxonar/blob/main/docs/design.ja.md" target="_blank" rel="noopener">設計書</a>で、食い違うときは設計書に従う。監視フォルダを見失ったときや溢れなど、ここに無い場面も設計書にある。ID・時刻・ファイル名は一例である。</p>
+  </footer>
+</div>
+
+<script src="flow-data.js"></script>
+<script src="flow.js"></script>
+</body>
+</html>
