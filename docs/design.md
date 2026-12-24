@@ -9,7 +9,7 @@ Foxonar is an app that automatically starts the work you have set up when a file
 
 Anything decided provisionally is marked "provisional". What is not decided yet is in the [to-do list](todo.ja.md) (Japanese only).
 
-The meanings of the words are in the [glossary](glossary.md). To follow the flow on a diagram, open the [flow page](flow/flow.html) in a browser (Japanese only).
+The meanings of the words are in the [glossary](glossary.md). To see the design as diagrams, open the [flow page](flow/flow.html) in a browser (Japanese only).
 
 ## 1. Purpose and scope
 

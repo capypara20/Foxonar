@@ -1,4 +1,4 @@
-// Foxonar の動きの流れ（flow.html）の中身：設計書の見出し、図の箱、例。
+// 図つきのページ（flow.html）の中身：設計書の見出しと、「動きの流れ」の図の箱と例。
 // 例を直すとき・設計書と食い違っていないか確かめるときは、このファイルを見る。
 // flow.js より先に読み込む（ここの const を flow.js が使う）。
 
@@ -6,6 +6,24 @@ const DESIGN_URL = 'https://github.com/capypara20/Foxonar/blob/main/docs/design.
 
 // 設計書の見出し（番号も含めて、そのまま）。GitHub の見出しへのリンクを作るのに使う
 const REF = {
+  overview: '2.2 動きの流れ',
+  start: '2.3 起動のしかた',
+  stop: '2.5 コアを止めるとき',
+  web: '3.1 つなぎ方と守り方',
+  files: '4.1 形式と書き手',
+  reload: '4.2 読み直し',
+  steps: '4.4 ステップ',
+  shape: '4.5 設定ファイルの形',
+  rename: '5.4 名前変更・移動のまとめ方',
+  folder: '5.6 フォルダの変化',
+  known: '5.7 止まっている間と、覚えている中身',
+  lost: '5.8 監視フォルダを見失ったとき',
+  firing: '6.2 自分が起こした変化',
+  precheck: '7.2 始める直前の確かめ',
+  redo: '7.6 やり直し',
+  toast: '9. デスクトップ通知',
+  modules: '10.2 プログラムの組み立て',
+  db: '10.3 SQLite と ID',
   receive: '5.1 OS イベントの受け取り方',
   narrow: '5.2 監視フォルダの条件',
   debounce: '5.3 デバウンスのまとめ方',

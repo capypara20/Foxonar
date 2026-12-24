@@ -3,41 +3,288 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Foxonar の動きの流れ</title>
+<title>図で見る Foxonar</title>
 <link rel="stylesheet" href="flow.css">
 </head>
 <body>
 <div class="wrap">
   <header>
-    <h1>Foxonar の動きの流れ</h1>
-    <p>フォルダに届いたファイルが、どう進んで作業（ジョブ）が走るかを、例で追う。</p>
+    <h1>図で見る Foxonar</h1>
+    <p>設計書の中身を、使う人から見えるもの（外部設計）と、中のしくみ（内部設計）に分けて図にした。</p>
   </header>
 
-  <nav class="picker" id="picker" aria-label="例"></nav>
-  <p class="setup" id="setup"></p>
+  <nav class="groups" id="groups" aria-label="外部設計と内部設計"></nav>
+  <nav class="topics" id="topics" aria-label="図の一覧"></nav>
 
-  <section class="card diagram" aria-label="流れの図">
-    <svg id="flow" role="group" aria-label="OS イベントからランログまでの流れの図"></svg>
-    <p class="info" id="info"></p>
+  <main>
+
+  <!-- ==================== 外部設計 ==================== -->
+
+  <section class="page" data-group="ext" id="connect" data-title="つなぎ方" data-refs="start web">
+    <h2>画面はブラウザで開く</h2>
+    <p class="lead">コアは画面を持たずに動き続け、ブラウザから Web UI につなぐ。使い方は 2 つある。</p>
+    <div class="card fig two">
+      <div class="scene">
+        <h3>デスクトップで使う</h3>
+        <div class="place"><b>自分の PC</b>
+          <div class="chain">
+            <div class="box">ブラウザ<small>Web UI</small></div>
+            <div class="arr"><span>合言葉</span></div>
+            <div class="box hot">コア<small>ログイン時に起動</small></div>
+          </div>
+        </div>
+        <p class="cap">デスクトップ通知を出せる。</p>
+      </div>
+      <div class="scene">
+        <h3>サーバーとして動かす</h3>
+        <div class="chain wide">
+          <div class="place"><b>手元の PC</b><div class="box">ブラウザ<small>Web UI</small></div></div>
+          <div class="arr"><span>SSH のトンネル<br>＋合言葉</span></div>
+          <div class="place"><b>サーバー</b><div class="box hot">コア<small>サービス</small></div></div>
+        </div>
+        <p class="cap">デスクトップ通知は出せない。</p>
+      </div>
+    </div>
+    <p class="note">Web UI では、設定を見て変え、3 つのログを見る。合言葉は、同じ PC から開くときも要る。</p>
   </section>
 
-  <section class="card step">
-    <div class="text" id="step" aria-live="polite"></div>
-    <div class="log" id="log"></div>
-    <div class="nav">
-      <button class="btn primary" id="play"></button>
-      <button class="btn" id="prev">◀ 前へ</button>
-      <button class="btn" id="next">次へ ▶</button>
-      <div class="dots" id="dots"></div>
+  <section class="page" data-group="ext" id="config" data-title="設定ファイル" data-refs="files reload shape">
+    <h2>2 つのファイルを ID でつなぐ</h2>
+    <p class="lead">監視フォルダは <code>foxonar.toml</code> に、トリガーとジョブは <code>hooks.toml</code> に書く。同じ色が、同じものを指す ID である。</p>
+    <div class="card fig files">
+      <div class="file"><b>foxonar.toml</b>
+<pre>[[folder]]            <i>監視フォルダ</i>
+id = <mark class="a">"inbox"</mark>
+name = "受信箱"
+path = 'C:\in'
+max_depth = 0         <i>0 は制限なし</i></pre></div>
+      <div class="arr back"><span>どこを見るか</span></div>
+      <div class="file"><b>hooks.toml</b>
+<pre>[[trigger]]           <i>トリガー</i>
+id = "photos"
+target_folder_id = <mark class="a">"inbox"</mark>
+changes = ["create", "rename"]
+filter = { glob = "*.jpg" }
+jobs = [<mark class="b">"thumbnail"</mark>]
+
+[[job]]               <i>ジョブ</i>
+id = <mark class="b">"thumbnail"</mark>
+steps = [
+  { exec = "magick", args = ['${path}', '-resize',
+    '200x200', 'C:\thumbs\${name}'] },
+]</pre></div>
+    </div>
+    <p class="note">どちらかを書き換えると、両方を自動で読み直す。書き間違いがあれば、動いている間は前の設定のまま続け、起動したときなら起動しない。</p>
+  </section>
+
+  <section class="page" data-group="ext" id="job" data-title="ジョブの中身" data-refs="steps fail result">
+    <h2>ジョブの中は、順番に 1 つずつ走る</h2>
+    <p class="lead">ジョブには、ステップを順番に並べて書く。1 つ失敗すると、残りは走らない。</p>
+    <div class="card fig jobs">
+      <div class="lane"><b>うまくいったとき</b>
+        <div class="chain">
+          <div class="box ok">プロセス実行<small>動画を変換する</small></div>
+          <div class="arr"><span>成功</span></div>
+          <div class="box ok">削除<small>元の動画を消す</small></div>
+          <div class="arr"></div>
+          <div class="pill ok">ランは成功</div>
+        </div>
+      </div>
+      <div class="lane"><b>変換に失敗したとき</b>
+        <div class="chain">
+          <div class="box ng">プロセス実行<small>動画を変換する</small></div>
+          <div class="arr cut"><span>失敗</span></div>
+          <div class="box off">削除<small>走らない。元の動画は残る</small></div>
+          <div class="arr"></div>
+          <div class="pill ng">ランは失敗</div>
+        </div>
+      </div>
+      <div class="kinds">
+        <div><b>コピー</b>上書きするかを選べる</div>
+        <div><b>移動</b>名前の変更もできる</div>
+        <div><b>削除</b>ごみ箱に入れず、すぐ消す</div>
+        <div><b>プロセス実行</b>プログラムを、シェルを通さずに起動する</div>
+      </div>
+    </div>
+    <p class="note">書けるステップは、下の 4 種類である。関係のない作業は、別々のジョブにすると並行に走る。</p>
+  </section>
+
+  <section class="page" data-group="ext" id="placeholder" data-title="プレースホルダ" data-refs="steps">
+    <h2>来たファイルの場所を、設定に埋め込む</h2>
+    <p class="lead"><code>${path}</code> のように書いた所は、ランごとの値に置き換わる。監視フォルダが <code>C:\in</code> のとき、次の部分を指す。</p>
+    <div class="card fig">
+      <div class="parts">
+        <div class="seg s1">C:\in</div><div class="seg s2">\photos</div><div class="seg s3">\cat</div><div class="seg s4">.jpg</div>
+        <div class="bar" style="grid-column:1/5"><code>${path}</code>C:\in\photos\cat.jpg</div>
+        <div class="bar" style="grid-column:1/3"><code>${dir}</code>C:\in\photos</div>
+        <div class="bar" style="grid-column:3/5"><code>${name}</code>cat.jpg</div>
+        <div class="bar" style="grid-column:2/5"><code>${rel}</code>photos\cat.jpg</div>
+        <div class="bar" style="grid-column:3/4"><code>${stem}</code>cat</div>
+        <div class="bar" style="grid-column:4/5"><code>${ext}</code>jpg</div>
+      </div>
+      <div class="kinds">
+        <div><b>${date}　${time}</b>変化を検知した日と時刻。2026-10-25 と 23-59-10</div>
+        <div><b>${old_path}</b>名前変更・移動の、変わる前のパス</div>
+        <div><b>${env:NAME}</b>環境変数 NAME の値</div>
+      </div>
+    </div>
+    <p class="note">日付は、ランが始まった日ではなく、変化を検知した日である。待っている間に日付が変わっても、来た日のままになる。</p>
+  </section>
+
+  <section class="page" data-group="ext" id="logs" data-title="ログ" data-refs="logs columns">
+    <h2>何が来て、何が走ったかをたどる</h2>
+    <p class="lead">来たものは検知ログに、走らせたものはランログに残る。検知 ID が、2 つをつなぐ。</p>
+    <div class="card fig trace">
+      <div class="log1">
+        <h3>検知ログ</h3>
+        <div class="rec"><mark class="a">検知 101</mark><b>作成</b><code>C:\in\photos\cat.jpg</code><small>10:01:05　inbox</small></div>
+      </div>
+      <div class="arr"><span>1 つの変化から<br>4 つのラン</span></div>
+      <div class="log2">
+        <h3>ランログ</h3>
+        <div class="rec"><span>ラン 42</span><mark class="a">検知 101</mark><span>サムネイル</span><b class="res ok">成功</b></div>
+        <div class="rec"><span>ラン 43</span><mark class="a">検知 101</mark><span>バックアップ</span><b class="res ng">失敗</b><small>アクセスが拒否されました。</small></div>
+        <div class="rec"><span>ラン 44</span><mark class="a">検知 101</mark><span>アップロード</span><b class="res muted">無視</b><small>依存先が成功しなかった（ラン 43）</small></div>
+        <div class="rec"><span>ラン 45</span><mark class="a">検知 101</mark><span>変換</span><b class="res warn">中断</b><small>コアを止めたため</small></div>
+      </div>
+    </div>
+    <p class="note">トリガーに合わなかった変化も、検知ログには残る。起動や設定の読み込みなど、Foxonar 自身の動きはアプリログに残る。</p>
+  </section>
+
+  <section class="page" data-group="ext" id="toast" data-title="デスクトップ通知" data-refs="toast">
+    <h2>知らせてほしいものだけを選ぶ</h2>
+    <p class="lead">選べるのは 3 つである。続けてたくさん届いたら、2 つ目からは 1 つにまとめる。</p>
+    <div class="card fig">
+      <div class="toasts">
+        <div><b>変化を検知したとき</b><div class="toast">inbox に report.pdf が来ました</div></div>
+        <div><b>ランが成功したとき</b><div class="toast ok">サムネイル：cat.jpg が成功しました</div></div>
+        <div><b>ランが失敗・中断したとき</b><div class="toast ng">バックアップ：cat.jpg が失敗しました（アクセスが拒否されました）</div></div>
+      </div>
+      <div class="lane"><b>写真が 500 枚、続けて来たとき</b>
+        <div class="chain">
+          <div class="toast">inbox に cat.jpg が来ました</div>
+          <div class="arr"><span>落ち着くまで待つ</span></div>
+          <div class="toast">inbox にほか 499 個が来ました</div>
+        </div>
+      </div>
+    </div>
+    <p class="note">溢れや設定の読み込みの失敗など、Foxonar 自身の困りごとは、ここではなくアプリログと Web UI で知らせる。</p>
+  </section>
+
+  <!-- ==================== 内部設計 ==================== -->
+
+  <section class="page" data-group="int" id="parts" data-title="部品" data-refs="modules overview">
+    <h2>状態を持つのは、コアのループだけ</h2>
+    <p class="lead">まわりの部品は、OS に触る仕事をして、結果をメッセージで返す。ループは届いた順に 1 つずつ扱う。</p>
+    <div class="card fig core">
+      <div class="col"><h3>ループに届くもの</h3>
+        <div class="box">OS イベント<small>sys/watch.rs</small></div>
+        <div class="box">確かめた結果<small>sys/scan.rs・settle.rs・lost.rs</small></div>
+        <div class="box">ランの結果<small>worker.rs</small></div>
+        <div class="box">時刻<small>時計</small></div>
+      </div>
+      <div class="arr"></div>
+      <div class="loop"><h3>コアのループ</h3><small>core_loop.rs</small>
+        <ul><li>デバウンス中のもの</li><li>覚えている中身</li><li>待ち表</li><li>ロック</li></ul>
+        <div class="ask">どうするかは <code>logic/</code> に聞く<small>OS にも時計にも触らないので、そのままテストできる</small></div>
+      </div>
+      <div class="arr"></div>
+      <div class="col"><h3>ループが頼むもの</h3>
+        <div class="box">ランを走らせる<small>worker.rs</small></div>
+        <div class="box">フォルダや書き込みを確かめる<small>sys/</small></div>
+        <div class="box">通知を流す<small>notice.rs → ログ、デスクトップ通知</small></div>
+      </div>
     </div>
   </section>
 
+  <section class="page" data-group="int" id="flow-page" data-title="動きの流れ" data-player>
+    <h2>変化が届いてから、ランが終わるまで</h2>
+    <p class="lead">例を選ぶと、ファイルが通る道を 1 段ずつ追える。</p>
+    <nav class="picker" id="picker" aria-label="例"></nav>
+    <p class="setup" id="setup"></p>
+    <div class="card diagram">
+      <svg id="flow" role="group" aria-label="OS イベントからランログまでの流れの図"></svg>
+      <p class="info" id="info"></p>
+    </div>
+    <div class="card step">
+      <div class="text" id="step" aria-live="polite"></div>
+      <div class="log" id="log"></div>
+      <div class="nav">
+        <button class="btn primary" id="play"></button>
+        <button class="btn" id="prev">◀ 前へ</button>
+        <button class="btn" id="next">次へ ▶</button>
+        <div class="dots" id="dots"></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="page" data-group="int" id="debounce" data-title="デバウンス" data-refs="debounce rename">
+    <h2>はじめとおわりだけを見て、1 つにまとめる</h2>
+    <p class="lead">同じパスの OS イベントが静かになるまで待つ。途中で何が起きたかは見ない。</p>
+    <div class="card fig tracks">
+      <div class="legend"><span><i class="on"></i>ファイルがある</span><span><i class="none"></i>無い</span><span><i class="quiet"></i>静かになるのを待つ（デバウンス時間）</span></div>
+      <div class="track"><span>大きなファイルのコピー</span><div class="bars"><i class="none"></i><i class="on"></i><i class="on"></i><i class="quiet on"></i></div><b>作成</b></div>
+      <div class="track"><span>消してから作り直す保存</span><div class="bars"><i class="on"></i><i class="none"></i><i class="on"></i><i class="quiet on"></i></div><b>変更</b></div>
+      <div class="track"><span>作り直して、すぐ消した</span><div class="bars"><i class="on"></i><i class="none"></i><i class="on"></i><i class="quiet none"></i></div><b>削除</b></div>
+      <div class="track"><span>来て、すぐ消えた</span><div class="bars"><i class="none"></i><i class="on"></i><i class="none"></i><i class="quiet none"></i></div><b>作成と削除<small>ジョブは走らない</small></b></div>
+    </div>
+    <p class="note">名前変更と移動はまとめない。そこを区切りにして、前と後を別々にまとめる。</p>
+  </section>
+
+  <section class="page" data-group="int" id="skip" data-title="走らないとき" data-refs="firing pending precheck columns">
+    <h2>ジョブが走らない理由は、どこで決まるか</h2>
+    <p class="lead">上から順に通り、すべて抜けたものだけが走る。止まった所によって、残るログが違う。</p>
+    <div class="card fig gates">
+      <div class="gate"><b>監視フォルダの条件</b><ul><li>条件から外れた</li></ul><span class="left none">何も残らない</span></div>
+      <div class="gate"><b>トリガー</b><ul><li>どのトリガーにも合わない</li></ul><span class="left d">検知ログだけ</span></div>
+      <div class="gate"><b>待ち表に入る前</b><ul><li>自分が起こした変化</li><li>ランが起こした削除</li><li>作成のあと削除された</li></ul><span class="left r">ランログに「無視」</span></div>
+      <div class="gate"><b>待ち表で待つ間</b><ul><li>まとめ直したら合わなくなった</li><li>作成のあと削除された</li><li>設定が変わって合わなくなった</li><li>監視フォルダを見失った</li></ul><span class="left r">ランログに「無視」</span></div>
+      <div class="gate"><b>発火したあと</b><ul><li>対象パスが無い</li><li>依存先が成功しなかった</li><li>監視フォルダを見失った</li></ul><span class="left r">ランログに「無視」</span></div>
+      <div class="gate goal"><b>ランが走る</b></div>
+    </div>
+  </section>
+
+  <section class="page" data-group="int" id="stop" data-title="止める・起動する" data-refs="stop db redo">
+    <h2>止めても、待っていたものは消えない</h2>
+    <p class="lead">まだ始まっていないものは SQLite（<code>foxonar.db</code>）に書いてあるので、次に起動したときに続きから動く。</p>
+    <div class="card fig lanes">
+      <div class="hd">止めるときの状態</div><div></div><div class="hd">foxonar.db に残るもの</div><div></div><div class="hd">次に起動したとき</div>
+      <div class="box">走っているラン<small>猶予の間は終わるのを待つ</small></div><div class="arr"><span>過ぎたら止める</span></div><div class="box db">run_log<small>結果は「中断」</small></div><div class="arr"></div><div class="box">やり直すか、そのまま<small>ジョブごとに選ぶ</small></div>
+      <div class="box">発火したが、まだ始まっていないラン</div><div class="arr"></div><div class="box db">run_log<small>「待っている」と、ジョブの写し</small></div><div class="arr"></div><div class="box hot">発火したときの設定で始める</div>
+      <div class="box">待ち表で待っているパス</div><div class="arr"></div><div class="box db">pending</div><div class="arr"></div><div class="box hot">続きから待つ</div>
+      <div class="box">覚えている中身</div><div class="arr"></div><div class="box db">known_state</div><div class="arr"></div><div class="box">今の様子と比べる<small>または、覚え直すだけ</small></div>
+    </div>
+  </section>
+
+  <section class="page" data-group="int" id="known" data-title="覚えている中身" data-refs="known folder lost">
+    <h2>前の様子と比べて、抜けを見つける</h2>
+    <p class="lead">フォルダを読み直し、覚えている中身と比べることを再スキャンという。違いは、変化として扱う。</p>
+    <div class="card fig diff">
+      <div class="hd">覚えている中身</div><div class="hd">今の様子</div><div class="hd">見つけた変化</div>
+      <div class="f">a.jpg<small>52 KB　10:01</small></div><div class="f">a.jpg<small>52 KB　10:01</small></div><div class="f same">無し</div>
+      <div class="f">b.txt<small>1 KB　09:30</small></div><div class="f">b.txt<small>3 KB　12:15</small></div><div class="f chg">変更</div>
+      <div class="f">c.pdf<small>80 KB　08:20</small></div><div class="f gone">無い</div><div class="f del">削除</div>
+      <div class="f gone">無い</div><div class="f">d.png<small>40 KB　12:40</small></div><div class="f add">作成</div>
+      <div class="kinds full">
+        <div><b>起動したとき</b>「再スキャンする」を選んだ監視フォルダだけ</div>
+        <div><b>溢れのあと</b>OS イベントが落ち着いてから 1 回</div>
+        <div><b>フォルダが入ってきたとき</b>中のパスを見つけるため</div>
+      </div>
+    </div>
+    <p class="note">再スキャンするのは、下の 3 つのときである。止まっている間の名前変更は、比べても分からないので、削除と作成に見える。</p>
+  </section>
+
+  </main>
+
+  <nav class="turn" id="turn" aria-label="前後の図"></nav>
+
   <footer>
-    <p>このページは見取り図である。正本は<a href="https://github.com/capypara20/Foxonar/blob/main/docs/design.ja.md" target="_blank" rel="noopener">設計書</a>で、食い違うときは設計書に従う。監視フォルダを見失ったときや溢れなど、ここに無い場面も設計書にある。ID・時刻・ファイル名は一例である。</p>
+    <p>このページは見取り図である。正本は<a href="https://github.com/capypara20/Foxonar/blob/main/docs/design.ja.md" target="_blank" rel="noopener">設計書</a>で、食い違うときは設計書に従う。細かい決まりや特別な場面も設計書にある。ID・時刻・ファイル名は一例である。</p>
   </footer>
 </div>
 
 <script src="flow-data.js"></script>
 <script src="flow.js"></script>
+<script src="pages.js"></script>
 </body>
 </html>
