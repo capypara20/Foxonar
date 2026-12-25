@@ -1,8 +1,12 @@
 pub mod loader;
 use serde::Deserialize;
 
+// どの struct にも deny_unknown_fields を付ける。付けないと、キーの打ち間違いが黙って無視される。
+// 例えば filter を fliter と書くと、フィルタなしになり、すべてのファイルにジョブが走る
+
 /// 監視ディレクトリ基本設定構造体(foxonar.toml)
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BaseConf {
     /// 監視ディレクトリ構造体
     pub folder: Vec<TargetFolderConf>,
@@ -10,6 +14,7 @@ pub struct BaseConf {
 
 /// job・trigger 設定構造体(hooks.toml)
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct JobTriggerConf {
     /// Trigger 設定構造体
     /// トリガーの無い監視フォルダを書いてよい（設計書 4.3「設定の部品のつながり」）ので、書かなければ空にする
@@ -22,6 +27,7 @@ pub struct JobTriggerConf {
 
 /// 監視ディレクトリ構造体
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TargetFolderConf {
     /// 設定のID(トリガー設定で参照)
     pub id: FolderId,
@@ -35,6 +41,7 @@ pub struct TargetFolderConf {
 
 /// トリガー設定構造体
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct TriggerConf {
     /// 設定のID(jobで参照)
     pub id: TriggerId,
@@ -52,6 +59,7 @@ pub struct TriggerConf {
 
 /// Job設定構造体
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct JobConf {
     /// JobID(トリガーで参照)
     pub id: JobId,
@@ -96,6 +104,7 @@ pub enum Filter {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Step {
     pub exec: String, // 動かすプログラム
     // 引数が無いときは書かなくてよい。書かなければ空の配列にして、
@@ -351,5 +360,51 @@ mod tests {
         let steps = &hooks.job[0].steps;
         assert_eq!(steps[0].args, Vec::<String>::new());
         assert_eq!(steps[1].args, Vec::<String>::new());
+    }
+
+    // ---- 読み込みの失敗 ----
+
+    // 読み込みの失敗の文を取り出す。何行目かも、この文に入っている
+    fn error_of<T: serde::de::DeserializeOwned + std::fmt::Debug>(text: &str) -> String {
+        toml::from_str::<T>(text).unwrap_err().to_string()
+    }
+
+    // 知らないキーは読み込みの失敗にし、何行目のどのキーかを出す（設計書 4.5「設定ファイルの形」）
+    #[test]
+    fn unknown_key_is_error() {
+        let text = r#"
+[[trigger]]
+id = "photos"
+target_folder_id = "inbox"
+changes = ["create"]
+fliter = { glob = "*.jpg" }
+jobs = ["thumbnail"]
+"#;
+        let e = error_of::<JobTriggerConf>(text);
+        assert!(e.contains("line 6"), "{e}");
+        assert!(e.contains("unknown field `fliter`"), "{e}");
+    }
+
+    // 知らないキーは、どの場所に書いても失敗になる
+    #[test]
+    fn unknown_key_is_error_everywhere() {
+        // 監視フォルダの中と、いちばん外側
+        let folder = "[[folder]]\nid = 'a'\npath = '/a'\nmax_depth = 0\n";
+        let e = error_of::<BaseConf>(&format!("{folder}pathh = '/b'\n"));
+        assert!(e.contains("line 5") && e.contains("`pathh`"), "{e}");
+        let e = error_of::<BaseConf>(&format!("{folder}[[foldr]]\n"));
+        assert!(e.contains("line 5") && e.contains("`foldr`"), "{e}");
+
+        // hooks.toml のいちばん外側、ジョブ、ステップ、フィルタ
+        let e = error_of::<JobTriggerConf>("[[triger]]\n");
+        assert!(e.contains("line 1") && e.contains("`triger`"), "{e}");
+        let e = error_of::<JobTriggerConf>("[[job]]\nid = 'j'\nstep = []\n");
+        assert!(e.contains("line 3") && e.contains("`step`"), "{e}");
+        let e = error_of::<JobTriggerConf>(
+            "[[job]]\nid = 'j'\nsteps = [\n  { exec = 'ls', arg = [] },\n]\n",
+        );
+        assert!(e.contains("line 4") && e.contains("`arg`"), "{e}");
+        let e = error_of::<JobTriggerConf>("[[trigger]]\nfilter = { globb = '*' }\n");
+        assert!(e.contains("line 2") && e.contains("`globb`"), "{e}");
     }
 }
