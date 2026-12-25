@@ -6,25 +6,21 @@ use std::{
 };
 
 // 一旦notifyの使い方を学ぶ
-use foxonar::{
-    conf::{BaseConf, JobTriggerConf, loader::ConfLoader},
-    logic::debounce::Debouncer,
-    sys::watch,
-};
+use foxonar::{conf::loader::Conf, logic::debounce::Debouncer, sys::watch};
 
 pub fn main() -> Result<(), Box<dyn Error>> {
-    // 設定ファイル取得
-    let s = "/home/capypara20/Foxonar/tests/data/foxonar.toml";
-    let s2 = "/home/capypara20/Foxonar/tests/data/hooks.toml";
-
-    // 監視ディレクトリ設定
-    let base_conf = BaseConf::load(Path::new(s))?;
-    eprintln!("{:#?}", base_conf);
-    let target_path: Vec<&str> = base_conf.folder.iter().map(|f| f.path.as_str()).collect();
-
-    // トリガー設定
-    let trig_conf = JobTriggerConf::load(Path::new(s2))?;
-    eprintln!("{:#?}", trig_conf);
+    // 設定ファイル取得。起動の引数が決まるまでは、リポジトリの中の見本を読む
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/foxonar.toml");
+    let conf = match Conf::load(Path::new(path)) {
+        Ok(conf) => conf,
+        Err(e) => {
+            // ? で返すと、行を示す図が崩れて出るので、ここで出して終わる
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
+    eprintln!("{conf:#?}");
+    let target_path: Vec<&str> = conf.base.folder.iter().map(|f| f.path.as_str()).collect();
 
     // 監視開始。_watcher は使わないが、捨てると見張りが止まるので持ち続ける
     let (_watcher, rx) = watch::start(&target_path)?;
