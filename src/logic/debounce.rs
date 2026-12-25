@@ -1,7 +1,7 @@
 use crate::conf::Change;
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -61,6 +61,8 @@ pub struct Debouncer {
     window_time: Duration,
     /// 状態管理
     states: HashMap<PathBuf, PathState>,
+    /// もうまとめ終わり、次の flush で出すのを待っている変化
+    closed: Vec<(PathBuf, Change)>,
 }
 
 impl Debouncer {
@@ -68,14 +70,32 @@ impl Debouncer {
         Self {
             window_time: debounce_time,
             states: HashMap::new(),
+            closed: Vec::new(),
         }
     }
     /// OS イベントを受け取ったら、そのパスの状態を作るか、まとめる
     pub fn push(&mut self, path: PathBuf, kind: OsEventKind, at: Instant) {
+        // flush が遅れていても、デバウンス時間が過ぎた状態にはまとめない。
+        // デバウンス時間が 0 のときは必ずここを通るので、何もまとめないことになる
+        if let Some(state) = self.states.get(&path)
+            && state.is_ready(at, self.window_time)
+        {
+            self.close(&path);
+        }
+
         if let Some(state) = self.states.get_mut(&path) {
             state.merge(kind, at);
         } else {
             self.states.insert(path, PathState::new(kind, at));
+        }
+    }
+
+    /// 1 つのパスの状態を消し、まとめた変化を closed に移す
+    fn close(&mut self, path: &Path) {
+        if let Some(state) = self.states.remove(path) {
+            for change in state.into_changes() {
+                self.closed.push((path.to_path_buf(), change));
+            }
         }
     }
 
@@ -88,15 +108,10 @@ impl Debouncer {
 			}
 		}
 
-		let mut changes = Vec::new();
 		for path in ready_to_path {
-			if let Some(state) = self.states.remove(&path) {
-				for change in state.into_changes() {
-					changes.push((path.to_path_buf(), change));
-				}
-			}
+			self.close(&path);
 		}
-		changes
+		std::mem::take(&mut self.closed)
 	}
 }
 
@@ -199,5 +214,34 @@ mod tests {
             debouncer.flush(start + ms(600)),
             [(PathBuf::from("b.txt"), Change::Delete)]
         );
+    }
+
+    // デバウンス時間より長く間が空いたら、flush が遅れても、別の変化にする
+    #[test]
+    fn late_event_is_another_change() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        let path = PathBuf::from("a.txt");
+        debouncer.push(path.clone(), Created, start);
+        debouncer.push(path.clone(), Changed, start + ms(600));
+
+        assert_eq!(
+            debouncer.flush(start + ms(1100)),
+            [(path.clone(), Change::Create), (path, Change::Modify)]
+        );
+    }
+
+    // デバウンス時間が 0 なら、まとめない
+    #[test]
+    fn zero_window_does_not_merge() {
+        let now = Instant::now();
+        let mut debouncer = Debouncer::new(Duration::ZERO);
+        let path = PathBuf::from("a.txt");
+        for kind in [Created, Changed, Changed] {
+            debouncer.push(path.clone(), kind, now);
+        }
+
+        let changes: Vec<Change> = debouncer.flush(now).into_iter().map(|c| c.1).collect();
+        assert_eq!(changes, [Change::Create, Change::Modify, Change::Modify]);
     }
 }
