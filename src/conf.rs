@@ -1,5 +1,5 @@
 pub mod loader;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::Error};
 
 // どの struct にも deny_unknown_fields を付ける。付けないと、キーの打ち間違いが黙って無視される。
 // 例えば filter を fliter と書くと、フィルタなしになり、すべてのファイルにジョブが走る
@@ -72,17 +72,32 @@ pub struct JobConf {
 // 監視設定ID
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq, Hash)]
 #[serde(transparent)]
-pub struct FolderId(String);
+pub struct FolderId(#[serde(deserialize_with = "id_text")] String);
 
 // トリガーID
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq, Hash)]
 #[serde(transparent)]
-pub struct TriggerId(String);
+pub struct TriggerId(#[serde(deserialize_with = "id_text")] String);
 
 // jobID
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq, Hash)]
 #[serde(transparent)]
-pub struct JobId(String);
+pub struct JobId(#[serde(deserialize_with = "id_text")] String);
+
+/// ID の文字を確かめながら読む。使えるのは英数字と - と _ だけ（設計書 4.3「設定の部品のつながり」）
+///
+/// 読むときに確かめると、toml クレートがエラーに行番号を付けてくれる
+fn id_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+    let id = String::deserialize(deserializer)?;
+    // is_alphanumeric だと「あ」なども通るので、ascii の付くほうを使う
+    let usable = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+    if id.is_empty() || !id.chars().all(usable) {
+        return Err(D::Error::custom(format!(
+            "ID `{id}` は使えません。英数字と - と _ で、1 文字以上書いてください"
+        )));
+    }
+    Ok(id)
+}
 
 /// 検知種類
 #[derive(Debug, Deserialize, PartialEq)]
@@ -406,5 +421,37 @@ jobs = ["thumbnail"]
         assert!(e.contains("line 4") && e.contains("`arg`"), "{e}");
         let e = error_of::<JobTriggerConf>("[[trigger]]\nfilter = { globb = '*' }\n");
         assert!(e.contains("line 2") && e.contains("`globb`"), "{e}");
+    }
+
+    // ID に使えるのは、英数字と - と _ だけ（設計書 4.3「設定の部品のつながり」）
+    #[test]
+    fn id_characters() {
+        let folder = |id: &str| format!("[[folder]]\nid = '{id}'\npath = '/a'\nmax_depth = 0\n");
+
+        for id in ["inbox", "In-Box_2", "7"] {
+            let conf: BaseConf = toml::from_str(&folder(id)).unwrap();
+            assert_eq!(conf.folder[0].id, FolderId(id.to_string()));
+        }
+        for id in ["", "in box", "in.box", "受信箱", "ｉｎｂｏｘ"] {
+            let e = error_of::<BaseConf>(&folder(id));
+            assert!(
+                e.contains("line 2") && e.contains(&format!("`{id}`")),
+                "{e}"
+            );
+        }
+    }
+
+    // トリガーとジョブの ID も、ほかの ID を指すところも、同じように確かめる
+    #[test]
+    fn id_characters_in_hooks() {
+        let e = error_of::<JobTriggerConf>("[[trigger]]\nid = 'a b'\n");
+        assert!(e.contains("line 2") && e.contains("`a b`"), "{e}");
+        let e = error_of::<JobTriggerConf>("[[trigger]]\nid = 'a'\ntarget_folder_id = 'b/c'\n");
+        assert!(e.contains("line 3") && e.contains("`b/c`"), "{e}");
+        let e = error_of::<JobTriggerConf>("[[job]]\nid = 'c d'\n");
+        assert!(e.contains("line 2") && e.contains("`c d`"), "{e}");
+        // 配列の中の間違いは、toml クレートが配列の始まりの行を指す。どの ID かは文で分かる
+        let e = error_of::<JobTriggerConf>("[[trigger]]\njobs = [\n  'ok',\n  'd e',\n]\n");
+        assert!(e.contains("line 2") && e.contains("`d e`"), "{e}");
     }
 }
