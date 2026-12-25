@@ -36,6 +36,7 @@ impl Conf {
             hooks: hooks.parse()?,
         };
         conf.check_same_id(base, hooks)?;
+        conf.check_targets(hooks)?;
         Ok(conf)
     }
 
@@ -46,17 +47,35 @@ impl Conf {
         let folders = self.base.folder.iter().map(|f| &f.id);
         if let Some((i, id)) = find_same(folders) {
             let message = format!("監視フォルダの ID `{}` が 2 つあります", id.0);
-            return Err(base.error_at("folder", i, "id", message));
+            return Err(base.error_at("folder", i, "id", None, message));
         }
         let triggers = self.hooks.trigger.iter().map(|t| &t.id);
         if let Some((i, id)) = find_same(triggers) {
             let message = format!("トリガーの ID `{}` が 2 つあります", id.0);
-            return Err(hooks.error_at("trigger", i, "id", message));
+            return Err(hooks.error_at("trigger", i, "id", None, message));
         }
         let jobs = self.hooks.job.iter().map(|j| &j.id);
         if let Some((i, id)) = find_same(jobs) {
             let message = format!("ジョブの ID `{}` が 2 つあります", id.0);
-            return Err(hooks.error_at("job", i, "id", message));
+            return Err(hooks.error_at("job", i, "id", None, message));
+        }
+        Ok(())
+    }
+
+    /// トリガーが、無い監視フォルダやジョブを指していれば失敗にする（設計書 4.2「読み直し」）
+    fn check_targets(&self, hooks: &Source) -> Result<(), ConfError> {
+        for (i, trigger) in self.hooks.trigger.iter().enumerate() {
+            let folder = &trigger.target_folder_id;
+            if !self.base.folder.iter().any(|f| f.id == *folder) {
+                let message = format!("監視フォルダ `{}` が foxonar.toml にありません", folder.0);
+                return Err(hooks.error_at("trigger", i, "target_folder_id", None, message));
+            }
+            for (k, job) in trigger.jobs.iter().enumerate() {
+                if !self.hooks.job.iter().any(|j| j.id == *job) {
+                    let message = format!("ジョブ `{}` が hooks.toml にありません", job.0);
+                    return Err(hooks.error_at("trigger", i, "jobs", Some(k), message));
+                }
+            }
         }
         Ok(())
     }
@@ -105,9 +124,17 @@ impl Source {
         }
     }
 
-    /// `[[table]]` の index 番目（0 から）にある key を指すエラーを作る
-    fn error_at(&self, table: &str, index: usize, key: &str, message: String) -> ConfError {
-        match self.line_of(table, index, key) {
+    /// `[[table]]` の index 番目（0 から）にある key を指すエラーを作る。
+    /// 値が配列なら、item で何番目の要素かも指せる
+    fn error_at(
+        &self,
+        table: &str,
+        index: usize,
+        key: &str,
+        item: Option<usize>,
+        message: String,
+    ) -> ConfError {
+        match self.line_of(table, index, key, item) {
             Some(line) => self.error(format!("{line} 行目：{message}")),
             None => self.error(message),
         }
@@ -116,10 +143,14 @@ impl Source {
     /// キーの値が何行目にあるか
     ///
     /// struct には行番号が残らないので、失敗したときだけ、もう一度読んで探す
-    fn line_of(&self, table: &str, index: usize, key: &str) -> Option<usize> {
+    fn line_of(&self, table: &str, index: usize, key: &str, item: Option<usize>) -> Option<usize> {
         let root = DeTable::parse(&self.text).ok()?;
         let value = root.get_ref().get(table)?.get_ref().get(index)?;
-        let start = value.get_ref().get(key)?.span().start;
+        let mut value = value.get_ref().get(key)?;
+        if let Some(item) = item {
+            value = value.get_ref().get(item)?;
+        }
+        let start = value.span().start;
         Some(self.text[..start].matches('\n').count() + 1)
     }
 }
@@ -232,5 +263,36 @@ max_depth = 0
     fn same_id_in_other_kind_is_ok() {
         let hooks = trigger("inbox", "inbox", "['inbox']") + &job("inbox");
         assert!(load_texts(FOLDER, &hooks).is_ok());
+    }
+
+    // 無い監視フォルダを指していれば失敗（設計書 4.2「読み直し」の scans の例）
+    #[test]
+    fn unknown_folder_id_is_error() {
+        let hooks = trigger("t", "scans", "['j']") + &job("j");
+        let e = load_texts(FOLDER, &hooks).unwrap_err().to_string();
+        assert!(e.contains("hooks.toml") && e.contains("3 行目"), "{e}");
+        assert!(e.contains("監視フォルダ `scans`"), "{e}");
+    }
+
+    // 無いジョブを指していれば失敗。2 つ目のトリガーの、2 つ目のジョブでも見つける
+    #[test]
+    fn unknown_job_id_is_error() {
+        let hooks =
+            trigger("a", "inbox", "['j']") + &trigger("b", "inbox", "['j', 'k']") + &job("j");
+        let e = load_texts(FOLDER, &hooks).unwrap_err().to_string();
+        assert!(e.contains("hooks.toml") && e.contains("10 行目"), "{e}");
+        assert!(e.contains("ジョブ `k`"), "{e}");
+
+        // 何行かに分けて書いた jobs では、間違えた ID のある行を出す
+        let hooks = trigger("a", "inbox", "[\n  'j',\n  'k',\n]") + &job("j");
+        let e = load_texts(FOLDER, &hooks).unwrap_err().to_string();
+        assert!(e.contains("7 行目") && e.contains("ジョブ `k`"), "{e}");
+    }
+
+    // 指されていない監視フォルダとジョブはあってよい（設計書 4.3「設定の部品のつながり」）
+    #[test]
+    fn unused_folder_and_job_are_ok() {
+        assert!(load_texts(FOLDER, "").is_ok());
+        assert!(load_texts(FOLDER, &job("j")).is_ok());
     }
 }
