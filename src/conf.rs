@@ -50,10 +50,12 @@ pub struct TriggerConf {
     /// 監視フォルダのID
     pub target_folder_id: FolderId,
     /// 変化の種類
+    #[serde(deserialize_with = "one_or_more")]
     pub changes: Vec<Change>,
     /// フィルタ(Glob, Regex)
     pub filter: Option<Filter>,
     /// トリガーを下に実行するjobID
+    #[serde(deserialize_with = "one_or_more")]
     pub jobs: Vec<JobId>,
 }
 
@@ -66,6 +68,7 @@ pub struct JobConf {
     /// JobName(任意)
     pub name: Option<String>,
     /// 処理
+    #[serde(deserialize_with = "one_or_more")]
     pub steps: Vec<Step>,
 }
 
@@ -97,6 +100,21 @@ fn id_text<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Erro
         )));
     }
     Ok(id)
+}
+
+/// 1 つ以上書かれているかを確かめながら読む（設計書 4.5「設定ファイルの形」）
+///
+/// changes・jobs・steps のどれが空でも、トリガーやジョブを書いた意味が無くなる
+fn one_or_more<'de, D, T>(deserializer: D) -> Result<Vec<T>, D::Error>
+where
+    D: Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    let items = Vec::deserialize(deserializer)?;
+    if items.is_empty() {
+        return Err(D::Error::custom("1 つ以上書いてください"));
+    }
+    Ok(items)
 }
 
 /// 検知種類
@@ -453,5 +471,28 @@ jobs = ["thumbnail"]
         // 配列の中の間違いは、toml クレートが配列の始まりの行を指す。どの ID かは文で分かる
         let e = error_of::<JobTriggerConf>("[[trigger]]\njobs = [\n  'ok',\n  'd e',\n]\n");
         assert!(e.contains("line 2") && e.contains("`d e`"), "{e}");
+    }
+
+    // changes・jobs・steps は 1 つ以上書く（設計書 4.5「設定ファイルの形」）
+    #[test]
+    fn empty_list_is_error() {
+        let cases = [
+            ("changes", "[[trigger]]\nid = 't'\nchanges = []\n"),
+            ("jobs", "[[trigger]]\nid = 't'\njobs = []\n"),
+            ("steps", "[[job]]\nid = 'j'\nsteps = []\n"),
+        ];
+        for (key, text) in cases {
+            let e = error_of::<JobTriggerConf>(text);
+            // エラーには、その行がそのまま出るので、どのキーかも分かる
+            assert!(e.contains("line 3") && e.contains(key), "{e}");
+            assert!(e.contains("1 つ以上"), "{e}");
+        }
+    }
+
+    // 必ず書くキーが無ければ、失敗になる。確かめを足しても、書き忘れは書き忘れとして出る
+    #[test]
+    fn missing_list_is_error() {
+        let e = error_of::<JobTriggerConf>("[[job]]\nid = 'j'\n");
+        assert!(e.contains("missing field `steps`"), "{e}");
     }
 }
