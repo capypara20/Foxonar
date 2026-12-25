@@ -88,21 +88,21 @@ impl Debouncer {
 
     /// デバウンス時間が過ぎたパスの状態を、変化にして消す
     pub fn flush(&mut self, now: Instant) -> Vec<(PathBuf, ChangeKind)> {
-		let mut ready_to_path: Vec<PathBuf> = Vec::new();
-		for (path, state) in &self.states {
-			if state.is_ready(now, self.window_time) {
-				ready_to_path.push(path.to_path_buf())
-			}
-		}
+        let mut ready_to_path: Vec<PathBuf> = Vec::new();
+        for (path, state) in &self.states {
+            if state.is_ready(now, self.window_time) {
+                ready_to_path.push(path.to_path_buf())
+            }
+        }
 
-		let mut changes = Vec::new();
-		for path in ready_to_path {
-			if let Some(state) = self.states.remove(&path) {
-				for change in state.into_changes() {
-					changes.push((path.to_path_buf(), change));
-				}
-			}
-		}
-		changes
-	}
+        let mut changes = Vec::new();
+        for path in ready_to_path {
+            if let Some(state) = self.states.remove(&path) {
+                for change in state.into_changes() {
+                    changes.push((path.to_path_buf(), change));
+                }
+            }
+        }
+        changes
+    }
 }
