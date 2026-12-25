@@ -15,7 +15,7 @@ use foxonar::{
 pub fn main() -> Result<(), Box<dyn Error>> {
     // 設定ファイル取得
     let s = "/home/capypara20/Foxonar/tests/data/foxonar.toml";
-    let s2 = "/home/capypara20/Foxonar/tests/data/trigger.toml";
+    let s2 = "/home/capypara20/Foxonar/tests/data/hooks.toml";
 
     // 監視ディレクトリ設定
     let base_conf = BaseConf::load(Path::new(s))?;
