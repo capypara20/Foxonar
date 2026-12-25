@@ -1,5 +1,6 @@
 use crate::conf::{Change, Filter, TriggerConf};
 use globset::{GlobBuilder, GlobMatcher};
+use regex::{Regex, RegexBuilder};
 use std::{error::Error, path::Path};
 
 /// 大文字と小文字を区別しないか。Windows だけ区別しない（設計書 4.3「設定の部品のつながり」）
@@ -46,6 +47,7 @@ impl Trigger {
 /// 組み立て済みのフィルタ
 enum NameMatcher {
     Glob(GlobMatcher),
+    Regex(Regex),
 }
 
 impl NameMatcher {
@@ -58,7 +60,12 @@ impl NameMatcher {
                     .build()?;
                 Ok(Self::Glob(glob.compile_matcher()))
             }
-            Filter::Regex(_) => Err("正規表現のフィルタは、まだ使えない".into()),
+            Filter::Regex(pattern) => {
+                let regex = RegexBuilder::new(pattern)
+                    .case_insensitive(ignore_case)
+                    .build()?;
+                Ok(Self::Regex(regex))
+            }
         }
     }
 
@@ -70,6 +77,8 @@ impl NameMatcher {
         };
         match self {
             Self::Glob(glob) => glob.is_match(name),
+            // 文字にできない名前（Linux ではありうる）も落とさず、読める所だけで比べる
+            Self::Regex(regex) => regex.is_match(&name.to_string_lossy()),
         }
     }
 }
@@ -164,6 +173,25 @@ mod tests {
         assert!(!glob_match("scan_??.pdf", "scan_001.pdf"));
     }
 
+    // 正規表現は、名前の一部に合えばよい
+    #[test]
+    fn regex_matches_part_of_name() {
+        let filter = Filter::Regex(r"^IMG_\d{4}".to_string());
+        let matcher = NameMatcher::new(&filter, false).unwrap();
+        assert!(matcher.is_match(Path::new("in/IMG_1234.jpg")));
+        assert!(matcher.is_match(Path::new("in/IMG_1234_edit.jpg")));
+        assert!(!matcher.is_match(Path::new("in/IMG_12.jpg")));
+        // ^ は名前の先頭を指す
+        assert!(!matcher.is_match(Path::new("in/my_IMG_1234.jpg")));
+        assert!(!matcher.is_match(Path::new("IMG_1234/cat.jpg")));
+    }
+
+    #[test]
+    fn broken_regex_is_error() {
+        let conf = conf(r#"["create"]"#, r#"filter = { regex = "(IMG" }"#);
+        assert!(Trigger::new(conf).is_err());
+    }
+
     #[test]
     fn broken_glob_is_error() {
         let conf = conf(r#"["create"]"#, r#"filter = { glob = "{*.jpg" }"#);
@@ -176,6 +204,14 @@ mod tests {
     fn glob_ignore_case() {
         let filter = Filter::Glob("*.jpg".to_string());
         let path = Path::new("CAT.JPG");
+        assert!(NameMatcher::new(&filter, true).unwrap().is_match(path));
+        assert!(!NameMatcher::new(&filter, false).unwrap().is_match(path));
+    }
+
+    #[test]
+    fn regex_ignore_case() {
+        let filter = Filter::Regex(r"^IMG_\d{4}".to_string());
+        let path = Path::new("img_1234.jpg");
         assert!(NameMatcher::new(&filter, true).unwrap().is_match(path));
         assert!(!NameMatcher::new(&filter, false).unwrap().is_match(path));
     }
