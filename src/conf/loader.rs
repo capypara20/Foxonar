@@ -1,11 +1,14 @@
 use std::{
+    collections::HashSet,
     error::Error,
     fmt,
     fs::read_to_string,
+    hash::Hash,
     path::{Path, PathBuf},
 };
 
 use serde::de::DeserializeOwned;
+use toml::de::DeTable;
 
 use crate::conf::{BaseConf, JobTriggerConf};
 
@@ -28,11 +31,47 @@ impl Conf {
 
     /// ファイルを読むところと分けておく。テストで、本物のファイルを作らずに済む
     fn from_sources(base: &Source, hooks: &Source) -> Result<Self, ConfError> {
-        Ok(Self {
+        let conf = Self {
             base: base.parse()?,
             hooks: hooks.parse()?,
-        })
+        };
+        conf.check_same_id(base, hooks)?;
+        Ok(conf)
     }
+
+    /// 同じ種類で同じ ID が 2 つあれば失敗にする（設計書 4.5「設定ファイルの形」）
+    ///
+    /// 種類が違えば、同じ ID でもよい
+    fn check_same_id(&self, base: &Source, hooks: &Source) -> Result<(), ConfError> {
+        let folders = self.base.folder.iter().map(|f| &f.id);
+        if let Some((i, id)) = find_same(folders) {
+            let message = format!("監視フォルダの ID `{}` が 2 つあります", id.0);
+            return Err(base.error_at("folder", i, "id", message));
+        }
+        let triggers = self.hooks.trigger.iter().map(|t| &t.id);
+        if let Some((i, id)) = find_same(triggers) {
+            let message = format!("トリガーの ID `{}` が 2 つあります", id.0);
+            return Err(hooks.error_at("trigger", i, "id", message));
+        }
+        let jobs = self.hooks.job.iter().map(|j| &j.id);
+        if let Some((i, id)) = find_same(jobs) {
+            let message = format!("ジョブの ID `{}` が 2 つあります", id.0);
+            return Err(hooks.error_at("job", i, "id", message));
+        }
+        Ok(())
+    }
+}
+
+/// 前に出てきたものと同じものを探し、何番目か（0 から）と一緒に返す
+fn find_same<T: Eq + Hash>(items: impl Iterator<Item = T>) -> Option<(usize, T)> {
+    let mut seen = HashSet::new();
+    for (i, item) in items.enumerate() {
+        if seen.contains(&item) {
+            return Some((i, item));
+        }
+        seen.insert(item);
+    }
+    None
 }
 
 /// 設定ファイル 1 つ分の文。エラーにファイル名を出せるように、パスと一緒に持つ
@@ -64,6 +103,24 @@ impl Source {
             path: self.path.clone(),
             message,
         }
+    }
+
+    /// `[[table]]` の index 番目（0 から）にある key を指すエラーを作る
+    fn error_at(&self, table: &str, index: usize, key: &str, message: String) -> ConfError {
+        match self.line_of(table, index, key) {
+            Some(line) => self.error(format!("{line} 行目：{message}")),
+            None => self.error(message),
+        }
+    }
+
+    /// キーの値が何行目にあるか
+    ///
+    /// struct には行番号が残らないので、失敗したときだけ、もう一度読んで探す
+    fn line_of(&self, table: &str, index: usize, key: &str) -> Option<usize> {
+        let root = DeTable::parse(&self.text).ok()?;
+        let value = root.get_ref().get(table)?.get_ref().get(index)?;
+        let start = value.get_ref().get(key)?.span().start;
+        Some(self.text[..start].matches('\n').count() + 1)
     }
 }
 
@@ -137,5 +194,43 @@ max_depth = 0
             .unwrap_err()
             .to_string();
         assert!(e.contains("hooks.toml") && e.contains("line 3"), "{e}");
+    }
+
+    // 最小のトリガー。1 行目が [[trigger]]、2 行目が id
+    fn trigger(id: &str, folder: &str, jobs: &str) -> String {
+        format!(
+            "[[trigger]]\nid = '{id}'\ntarget_folder_id = '{folder}'\nchanges = ['create']\njobs = {jobs}\n"
+        )
+    }
+
+    // 最小のジョブ。1 行目が [[job]]、2 行目が id
+    fn job(id: &str) -> String {
+        format!("[[job]]\nid = '{id}'\nsteps = [{{ exec = 'ls' }}]\n")
+    }
+
+    // 同じ種類で同じ ID が 2 つあれば失敗。2 つ目の行を出す（設計書 4.5「設定ファイルの形」）
+    #[test]
+    fn same_id_is_error() {
+        // FOLDER は 5 行で、1 行目は空行。2 つ目の id は 5 + 3 行目
+        let e = load_texts(&FOLDER.repeat(2), "").unwrap_err().to_string();
+        assert!(e.contains("foxonar.toml") && e.contains("8 行目"), "{e}");
+        assert!(e.contains("監視フォルダの ID `inbox`"), "{e}");
+
+        let hooks = job("j") + &trigger("t", "inbox", "['j']").repeat(2);
+        let e = load_texts(FOLDER, &hooks).unwrap_err().to_string();
+        assert!(e.contains("hooks.toml") && e.contains("10 行目"), "{e}");
+        assert!(e.contains("トリガーの ID `t`"), "{e}");
+
+        let hooks = job("a") + &job("b") + &job("a");
+        let e = load_texts(FOLDER, &hooks).unwrap_err().to_string();
+        assert!(e.contains("hooks.toml") && e.contains("8 行目"), "{e}");
+        assert!(e.contains("ジョブの ID `a`"), "{e}");
+    }
+
+    // 種類が違えば、同じ ID でもよい（設計書 4.3「設定の部品のつながり」）
+    #[test]
+    fn same_id_in_other_kind_is_ok() {
+        let hooks = trigger("inbox", "inbox", "['inbox']") + &job("inbox");
+        assert!(load_texts(FOLDER, &hooks).is_ok());
     }
 }
