@@ -30,6 +30,7 @@ Foxonar で作業する AI エージェント（Claude Code、GitHub Copilot、C
 | [.claude/notes-ai.md](.claude/notes-ai.md) | AI の基盤（この説明書、スキル、エージェント、フック、`scripts/`）の作業メモ。設計の話（notes.md）とは分けて書く |
 | [scripts/doc_check.py](scripts/doc_check.py) | 文書の突き合わせスクリプト（下の「確かめ方」） |
 | [.github/ISSUE_TEMPLATE/task.md](.github/ISSUE_TEMPLATE/task.md) | Issue のテンプレート（下の「Issue とブランチ」） |
+| [.github/workflows/ci.yml](.github/workflows/ci.yml) | GitHub Actions の設定。コードを両方の OS で確かめる（下の「確かめ方」） |
 | `assets/` | プログラムが使う素材（アイコンなど） |
 
 ## 決まり（いちばん大事）
@@ -61,6 +62,16 @@ python scripts/doc_check.py --todo   # 宿題一覧の「決めること」の�
 
 調べるもの：リンク切れ、残っている「`論点 X`」、閉じていないコードブロック、用語集の並び順の決まり、使わない言葉、文書に人の名前が無いか、英訳と用語・節の番号がそろっているか（機械で分かるものだけ）。意味のずれは、人かエージェントが読んで調べる。
 
+コードを変えたら、3 つとも通ることを確かめる。
+
+```bash
+cargo fmt --check   # 書式（崩れていたら cargo fmt で直す）
+cargo clippy        # よくない書き方
+cargo test          # テスト
+```
+
+push と PR のたびに、GitHub Actions も同じ 3 つを Linux と Windows で走らせる（`.github/workflows/ci.yml`。設計書 10.1「開発のしかた」）。
+
 ## コミットの形式
 
 - タイトル：50 文字以内 → 空行 → 本文：1 行 72 桁以内（全角は 2 桁）で改行。日本語。
@@ -79,4 +90,3 @@ python scripts/doc_check.py --todo   # 宿題一覧の「決めること」の�
 - Rust の edition は 2024。コメントは日本語で、「なぜそうするか」を書く（`build.rs` の書き方に合わせる）。
 - 型名と設定ファイルのキーには、用語集の英語名を使う。
 - 「コア」は Rust の `core` とぶつかるので、クレート名は `foxonar-core` などにする。
-- 実装が始まったら、`cargo fmt --check`、`cargo clippy`、`cargo test` を確かめ方に足す（今はまだ入れていない）。
