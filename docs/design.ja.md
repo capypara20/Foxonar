@@ -828,7 +828,7 @@ components = ["rustfmt", "clippy"]
 targets = ["x86_64-pc-windows-gnu"]
 ```
 
-push と PR のたびに、GitHub Actions で fmt・clippy・テストを、Linux と Windows の両方で走らせる。Actions の Windows は既定の MSVC 版の Rust のまま使う。手元の gnu 版と合わせて、両方の種類で確かめられる。
+push と PR のたびに、GitHub Actions で fmt・clippy・テストを、Linux と Windows の両方で走らせる。clippy の警告では失敗にせず、PR の差分のその行に出す。Actions の Windows は既定の MSVC 版の Rust のまま使う。手元の gnu 版と合わせて、両方の種類で確かめられる。
 
 改行コードはそれぞれの git の設定に任せる。リポジトリの中身は LF になる。
 
