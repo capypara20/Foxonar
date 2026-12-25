@@ -61,6 +61,28 @@ pub struct JobConf {
     pub steps: Vec<Step>,
 }
 
+// 名前は書かなくてよい。書かなければ、画面やログには ID を出す（設計書 4.3「設定の部品のつながり」）
+impl TargetFolderConf {
+    /// 画面やログに出す名前
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id.0)
+    }
+}
+
+impl TriggerConf {
+    /// 画面やログに出す名前
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id.0)
+    }
+}
+
+impl JobConf {
+    /// 画面やログに出す名前
+    pub fn display_name(&self) -> &str {
+        self.name.as_deref().unwrap_or(&self.id.0)
+    }
+}
+
 // 監視設定ID
 #[derive(Debug, Deserialize, Clone, PartialEq, Eq, Hash)]
 #[serde(transparent)]
@@ -162,6 +184,47 @@ mod tests {
         "#;
         let result: Result<BaseConf, _> = toml::from_str(text);
         assert!(result.is_err());
+    }
+
+    // ---- 名前 ----
+
+    // 名前を書けばその名前、書かなければ ID を出す（設計書 4.3「設定の部品のつながり」）
+    #[test]
+    fn display_name_falls_back_to_id() {
+        let base: BaseConf = toml::from_str(
+            r#"
+            [[folder]]
+            id = "inbox"
+            name = "受信箱"
+            path = "/in"
+            max_depth = 0
+
+            [[folder]]
+            id = "photos"
+            path = "/photos"
+            max_depth = 0
+        "#,
+        )
+        .unwrap();
+        assert_eq!(base.folder[0].display_name(), "受信箱");
+        assert_eq!(base.folder[1].display_name(), "photos");
+
+        let hooks: JobTriggerConf = toml::from_str(
+            r#"
+            [[trigger]]
+            id = "t1"
+            target_folder_id = "inbox"
+            changes = ["create"]
+            jobs = ["j1"]
+
+            [[job]]
+            id = "j1"
+            steps = [{ exec = "ls" }]
+        "#,
+        )
+        .unwrap();
+        assert_eq!(hooks.trigger[0].display_name(), "t1");
+        assert_eq!(hooks.job[0].display_name(), "j1");
     }
 
     // ---- hooks.toml：トリガー ----
