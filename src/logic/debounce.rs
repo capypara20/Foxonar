@@ -1,3 +1,4 @@
+use crate::conf::Change;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -9,14 +10,6 @@ use std::{
 pub enum OsEventKind {
     Created,
     Changed,
-    Deleted,
-}
-
-/// 検知する変化の種類
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChangeKind {
-    Created,
-    Modified,
     Deleted,
 }
 
@@ -53,12 +46,12 @@ impl PathState {
     }
 
     /// 最初と最後の状態を元に、結果的な変化を出力
-    fn into_changes(self) -> Vec<ChangeKind> {
+    fn into_changes(self) -> Vec<Change> {
         match (self.existed_at_start, self.exists_now) {
-            (false, false) => vec![ChangeKind::Created, ChangeKind::Deleted],
-            (false, true) => vec![ChangeKind::Created],
-            (true, false) => vec![ChangeKind::Deleted],
-            (true, true) => vec![ChangeKind::Modified],
+            (false, false) => vec![Change::Create, Change::Delete],
+            (false, true) => vec![Change::Create],
+            (true, false) => vec![Change::Delete],
+            (true, true) => vec![Change::Modify],
         }
     }
 }
@@ -87,7 +80,7 @@ impl Debouncer {
     }
 
     /// デバウンス時間が過ぎたパスの状態を、変化にして消す
-    pub fn flush(&mut self, now: Instant) -> Vec<(PathBuf, ChangeKind)> {
+    pub fn flush(&mut self, now: Instant) -> Vec<(PathBuf, Change)> {
 		let mut ready_to_path: Vec<PathBuf> = Vec::new();
 		for (path, state) in &self.states {
 			if state.is_ready(now, self.window_time) {
