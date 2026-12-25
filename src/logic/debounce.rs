@@ -101,6 +101,18 @@ impl Debouncer {
         }
     }
 
+    /// いちばん近い締め切り（次に flush を呼ぶとよい時刻）。待っているものが無ければ None
+    ///
+    /// コアのループが、この時刻まで眠って待つために使う。
+    pub fn next_deadline(&self) -> Option<Instant> {
+        let waiting = self.states.values().map(|state| state.last_at);
+        let closed = self.closed.iter().map(|(last_at, _, _)| *last_at);
+        waiting
+            .chain(closed)
+            .min()
+            .map(|last_at| last_at + self.window_time)
+    }
+
     /// デバウンス時間が過ぎたパスの状態を、変化にして消す
     ///
     /// 最後の OS イベントが古い順に返す。
@@ -281,5 +293,36 @@ mod tests {
         ]
         .map(|(name, change)| (PathBuf::from(name), change));
         assert_eq!(changes, expected);
+    }
+
+    // いちばん近い締め切りを返す。その時刻に flush すると、必ず何か出る
+    #[test]
+    fn next_deadline_is_nearest() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        assert_eq!(debouncer.next_deadline(), None);
+
+        debouncer.push(PathBuf::from("a.txt"), Created, start);
+        debouncer.push(PathBuf::from("b.txt"), Created, start + ms(100));
+        assert_eq!(debouncer.next_deadline(), Some(start + ms(500)));
+
+        // a.txt の締め切りが延びたので、b.txt のほうが近くなる
+        debouncer.push(PathBuf::from("a.txt"), Changed, start + ms(200));
+        assert_eq!(debouncer.next_deadline(), Some(start + ms(600)));
+        assert_eq!(debouncer.flush(start + ms(600)).len(), 1);
+
+        assert_eq!(debouncer.next_deadline(), Some(start + ms(700)));
+        assert_eq!(debouncer.flush(start + ms(700)).len(), 1);
+        assert_eq!(debouncer.next_deadline(), None);
+    }
+
+    // まとめ終わって出すのを待っている変化があれば、もう過ぎた時刻を返す（眠りすぎない）
+    #[test]
+    fn next_deadline_counts_closed_changes() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        debouncer.push(PathBuf::from("a.txt"), Created, start);
+        debouncer.push(PathBuf::from("a.txt"), Changed, start + ms(600));
+        assert_eq!(debouncer.next_deadline(), Some(start + ms(500)));
     }
 }
