@@ -1,5 +1,5 @@
 use crate::conf::{Change, Filter, TriggerConf};
-use globset::{GlobBuilder, GlobMatcher};
+use globset::GlobBuilder;
 use regex::{Regex, RegexBuilder};
 use std::{error::Error, path::Path};
 
@@ -44,29 +44,27 @@ impl Trigger {
     }
 }
 
-/// 組み立て済みのフィルタ
-enum NameMatcher {
-    Glob(GlobMatcher),
-    Regex(Regex),
-}
+/// 組み立て済みのフィルタ。glob も正規表現に直して持つ
+struct NameMatcher(Regex);
 
 impl NameMatcher {
     /// ignore_case を引数にするのは、どちらの OS でも両方の動きをテストできるようにするため
     fn new(filter: &Filter, ignore_case: bool) -> Result<Self, Box<dyn Error>> {
-        match filter {
+        let regex = match filter {
             Filter::Glob(pattern) => {
-                let glob = GlobBuilder::new(pattern)
+                // 書き方の解釈と、書き間違いのエラーは globset に任せる
+                let glob = GlobBuilder::new(pattern).build()?;
+                RegexBuilder::new(&count_by_char(glob.regex()))
                     .case_insensitive(ignore_case)
-                    .build()?;
-                Ok(Self::Glob(glob.compile_matcher()))
+                    // globset と同じく、* と ? を改行にも合わせる（Linux では名前に使える）
+                    .dot_matches_new_line(true)
+                    .build()?
             }
-            Filter::Regex(pattern) => {
-                let regex = RegexBuilder::new(pattern)
-                    .case_insensitive(ignore_case)
-                    .build()?;
-                Ok(Self::Regex(regex))
-            }
-        }
+            Filter::Regex(pattern) => RegexBuilder::new(pattern)
+                .case_insensitive(ignore_case)
+                .build()?,
+        };
+        Ok(Self(regex))
     }
 
     /// パスのうち、名前だけに当てる
@@ -75,12 +73,38 @@ impl NameMatcher {
         let Some(name) = path.file_name() else {
             return false;
         };
-        match self {
-            Self::Glob(glob) => glob.is_match(name),
-            // 文字にできない名前（Linux ではありうる）も落とさず、読める所だけで比べる
-            Self::Regex(regex) => regex.is_match(&name.to_string_lossy()),
-        }
+        // 文字にできない名前（Linux ではありうる）も落とさず、読める所だけで比べる
+        self.0.is_match(&name.to_string_lossy())
     }
+}
+
+/// globset が作った正規表現を、バイトではなく文字で数える形に直す
+///
+/// globset は「あ」を `\xE3\x81\x82` の 3 バイトに分けて書き、`?` を 1 バイトに当てる。
+/// そのままだと、日本語の 1 文字が `?` や `[あい]` に合わない。
+fn count_by_char(glob_regex: &str) -> String {
+    // 頭の (?-u) が「バイトで数える」の印
+    let mut rest = glob_regex.strip_prefix("(?-u)").unwrap_or(glob_regex);
+    let mut out = String::new();
+    // 続いている \xNN をためておき、途切れた所で文字に戻す
+    let mut bytes = Vec::new();
+    while let Some(c) = rest.chars().next() {
+        let hex = rest.strip_prefix(r"\x").and_then(|s| s.get(..2));
+        if let Some(byte) = hex.and_then(|h| u8::from_str_radix(h, 16).ok()) {
+            bytes.push(byte);
+            rest = &rest[4..];
+            continue;
+        }
+        out.push_str(&String::from_utf8_lossy(&bytes));
+        bytes.clear();
+        // \ の次の文字も一緒に写す。`\\xE3`（\ という文字と xE3）を、バイトと読み違えないため
+        let len = if c == '\\' { 2 } else { c.len_utf8() };
+        let (head, tail) = rest.split_at(len);
+        out.push_str(head);
+        rest = tail;
+    }
+    out.push_str(&String::from_utf8_lossy(&bytes));
+    out
 }
 
 #[cfg(test)]
@@ -173,6 +197,41 @@ mod tests {
         assert!(!glob_match("scan_??.pdf", "scan_001.pdf"));
     }
 
+    // 日本語も 1 文字と数える（設計書 4.3「設定の部品のつながり」）
+    #[test]
+    fn glob_counts_japanese_by_char() {
+        assert!(glob_match("scan_??.pdf", "scan_あい.pdf"));
+        assert!(glob_match("scan_??.pdf", "scan_1あ.pdf"));
+        assert!(!glob_match("scan_??.pdf", "scan_あ.pdf"));
+        assert!(!glob_match("scan_??.pdf", "scan_あいう.pdf"));
+
+        assert!(glob_match("[あい].txt", "い.txt"));
+        assert!(!glob_match("[あい].txt", "う.txt"));
+        assert!(glob_match("[あ-ん].txt", "か.txt"));
+        assert!(!glob_match("[あ-ん].txt", "カ.txt"));
+        assert!(glob_match("[!あ].txt", "い.txt"));
+        assert!(!glob_match("[!あ].txt", "あ.txt"));
+
+        assert!(glob_match("{請求書,見積書}_*.pdf", "見積書_株式会社.pdf"));
+        assert!(!glob_match("{請求書,見積書}_*.pdf", "領収書_1.pdf"));
+    }
+
+    // 正規表現で特別な意味を持つ文字も、glob ではただの文字
+    #[test]
+    fn glob_keeps_symbols_as_is() {
+        assert!(glob_match("a+(1).$x", "a+(1).$x"));
+        assert!(!glob_match("a.txt", "aあtxt"));
+        assert!(glob_match("[*].txt", "*.txt"));
+        assert!(!glob_match("[*].txt", "あ.txt"));
+    }
+
+    // \ という文字のあとの xE3 は、バイトの書き方ではない
+    #[test]
+    fn backslash_is_not_a_byte() {
+        assert_eq!(count_by_char(r"(?-u)^\\xE3$"), r"^\\xE3$");
+        assert_eq!(count_by_char(r"(?-u)^\xE3\x81\x82\.$"), r"^あ\.$");
+    }
+
     // 正規表現は、名前の一部に合えばよい
     #[test]
     fn regex_matches_part_of_name() {
@@ -206,6 +265,17 @@ mod tests {
         let path = Path::new("CAT.JPG");
         assert!(NameMatcher::new(&filter, true).unwrap().is_match(path));
         assert!(!NameMatcher::new(&filter, false).unwrap().is_match(path));
+    }
+
+    // 英字の a〜z だけでなく、全角や É も区別しない
+    #[test]
+    fn glob_ignore_case_beyond_ascii() {
+        for (pattern, name) in [("ａ.txt", "Ａ.txt"), ("é.txt", "É.txt")] {
+            let filter = Filter::Glob(pattern.to_string());
+            let path = Path::new(name);
+            assert!(NameMatcher::new(&filter, true).unwrap().is_match(path));
+            assert!(!NameMatcher::new(&filter, false).unwrap().is_match(path));
+        }
     }
 
     #[test]
