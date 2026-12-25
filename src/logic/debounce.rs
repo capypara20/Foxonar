@@ -62,7 +62,8 @@ pub struct Debouncer {
     /// 状態管理
     states: HashMap<PathBuf, PathState>,
     /// もうまとめ終わり、次の flush で出すのを待っている変化
-    closed: Vec<(PathBuf, Change)>,
+    /// 時刻は、最後に OS イベントを受け取った時刻
+    closed: Vec<(Instant, PathBuf, Change)>,
 }
 
 impl Debouncer {
@@ -93,13 +94,16 @@ impl Debouncer {
     /// 1 つのパスの状態を消し、まとめた変化を closed に移す
     fn close(&mut self, path: &Path) {
         if let Some(state) = self.states.remove(path) {
+            let last_at = state.last_at;
             for change in state.into_changes() {
-                self.closed.push((path.to_path_buf(), change));
+                self.closed.push((last_at, path.to_path_buf(), change));
             }
         }
     }
 
     /// デバウンス時間が過ぎたパスの状態を、変化にして消す
+    ///
+    /// 最後の OS イベントが古い順に返す。
     pub fn flush(&mut self, now: Instant) -> Vec<(PathBuf, Change)> {
 		let mut ready_to_path: Vec<PathBuf> = Vec::new();
 		for (path, state) in &self.states {
@@ -111,7 +115,15 @@ impl Debouncer {
 		for path in ready_to_path {
 			self.close(&path);
 		}
-		std::mem::take(&mut self.closed)
+
+		// HashMap から取り出す順は毎回変わるので、並べ直す。sort_by は同じものどうしの
+		// 順を変えないので、同じパスの「作成と削除」は入れ替わらない
+		let mut closed = std::mem::take(&mut self.closed);
+		closed.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+		closed
+			.into_iter()
+			.map(|(_, path, change)| (path, change))
+			.collect()
 	}
 }
 
@@ -243,5 +255,31 @@ mod tests {
 
         let changes: Vec<Change> = debouncer.flush(now).into_iter().map(|c| c.1).collect();
         assert_eq!(changes, [Change::Create, Change::Modify, Change::Modify]);
+    }
+
+    // 最後の OS イベントが古い順に出る。同じ時刻なら、パスの順
+    #[test]
+    fn flush_is_ordered() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        let names = ["e", "d", "c", "b", "a"];
+        for (i, name) in names.iter().enumerate() {
+            debouncer.push(PathBuf::from(name), Changed, start + ms(i as u64));
+        }
+        debouncer.push(PathBuf::from("0"), Created, start + ms(4));
+        debouncer.push(PathBuf::from("0"), Deleted, start + ms(4));
+
+        let changes = debouncer.flush(start + ms(1000));
+        let expected = [
+            ("e", Change::Modify),
+            ("d", Change::Modify),
+            ("c", Change::Modify),
+            ("b", Change::Modify),
+            ("0", Change::Create),
+            ("0", Change::Delete),
+            ("a", Change::Modify),
+        ]
+        .map(|(name, change)| (PathBuf::from(name), change));
+        assert_eq!(changes, expected);
     }
 }
