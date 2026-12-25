@@ -32,8 +32,16 @@ jobs:
       - name: 書式（fmt）
         run: cargo fmt --check
 
+      # clippy の警告では落とさず、PR のその行に黄色で出す。場所の読み取り方は clippy-matcher.json に書く
+      - name: 警告を行に出し始める
+        run: echo "::add-matcher::.github/clippy-matcher.json"
+
       - name: よくない書き方（clippy）
         run: cargo clippy
+
+      # テストでも同じ警告が出るので、2 回出さないように、ここで止める
+      - name: 警告を行に出すのを終える
+        run: echo "::remove-matcher owner=clippy::"
 
       - name: テスト
         run: cargo test
