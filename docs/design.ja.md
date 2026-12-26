@@ -803,48 +803,30 @@ Windows のサービスと、画面のないサーバーでは、デスクトッ
 
 ### 10.1 開発のしかた
 
-主に WSL の Ubuntu-24.04 で開発し、Windows でも動かして確かめる。リポジトリは 2 か所に clone し、GitHub を通してそろえる。
+Linux サーバー（Ubuntu 26.04）で開発する。Linux での動きは、その場で `cargo test` を走らせて確かめる。
 
-| 場所 | パス | 使い方 |
-|---|---|---|
-| WSL | `~/developer/foxonar` | コードを書き、Linux で動かす |
-| Windows | `C:\Users\capypara20\Developer\02_App\foxonar` | 設計の文書・作業メモ・Claude Code。cargo も使える |
+push と PR のたびに、GitHub Actions で fmt・clippy・テストを、Linux と Windows の両方で走らせる。Windows での自動テストは、ここに任せる。書式のずれと clippy の警告では失敗にせず、警告を出すだけにする。clippy の警告は、PR の差分のその行に出す。Actions の Windows は既定の MSVC 版の Rust のまま使う。
 
-`/mnt/c` のファイルは、遅いうえに、Windows 側で変えても OS イベントが届かないので、WSL から直接触らない。
+自動テストでは分からない実機での動きは、仮想マシンで確かめる。
 
-Windows での確かめも WSL から行う。Windows 向けにビルドした .exe を WSL から動かすと、Windows のプログラムとして走る。
-
-```bash
-cargo test                                   # Linux で
-cargo test --target x86_64-pc-windows-gnu    # Windows で
-```
-
-Rust のバージョンは`rust-toolchain.toml` で決める。どちらの clone でも、rustup がこのバージョンを使う。
+Rust のバージョンは `rust-toolchain.toml` で決める。手元でも GitHub Actions でも、rustup がこのバージョンを使う。
 
 ```toml
 [toolchain]
-channel = "1.98.1"
+channel = "1.101.0"
 components = ["rustfmt", "clippy"]
 targets = ["x86_64-pc-windows-gnu"]
 ```
 
-push と PR のたびに、GitHub Actions で fmt・clippy・テストを、Linux と Windows の両方で走らせる。Actions の Windows は既定の MSVC 版の Rust のまま使う。手元の gnu 版と合わせて、両方の種類で確かめられる。
+Windows 向けの .exe を Linux サーバーでビルドするときは、最初に 1 回だけ `sudo apt install mingw-w64` を行う。
+
+```bash
+cargo build --target x86_64-pc-windows-gnu
+```
 
 改行コードはそれぞれの git の設定に任せる。リポジトリの中身は LF になる。
 
 rust-analyzer は、そのままだと Windows だけのコード（`#[cfg(windows)]`）を薄く表示する。そこを書くときは、target の設定を Windows 向けに変える。
-
-#### 最初に 1 回だけやること
-
-WSL では、`sudo apt install mingw-w64` を行い、git の名前とメールを Windows と同じにする。GitHub へのログインは、Windows の Git Credential Manager を呼んで使う。
-
-```bash
-git config --global user.name capypara20
-git config --global user.email （Windows と同じ）
-git config --global credential.helper "/mnt/c/ProgramData/scoop/apps/git/current/mingw64/bin/git-credential-manager.exe"
-```
-
-Windows では、`rustup set default-host x86_64-pc-windows-gnu` を行う。既定の MSVC 版は、Visual Studio Build Tools が無いとリンクできない。
 
 ### 10.2 プログラムの組み立て
 
