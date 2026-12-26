@@ -1,3 +1,4 @@
+use crate::conf::Change;
 use std::{
     collections::HashMap,
     path::PathBuf,
@@ -9,14 +10,6 @@ use std::{
 pub enum OsEventKind {
     Created,
     Changed,
-    Deleted,
-}
-
-/// 検知する変化の種類
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ChangeKind {
-    Created,
-    Modified,
     Deleted,
 }
 
@@ -53,12 +46,12 @@ impl PathState {
     }
 
     /// 最初と最後の状態を元に、結果的な変化を出力
-    fn into_changes(self) -> Vec<ChangeKind> {
+    fn into_changes(self) -> Vec<Change> {
         match (self.existed_at_start, self.exists_now) {
-            (false, false) => vec![ChangeKind::Created, ChangeKind::Deleted],
-            (false, true) => vec![ChangeKind::Created],
-            (true, false) => vec![ChangeKind::Deleted],
-            (true, true) => vec![ChangeKind::Modified],
+            (false, false) => vec![Change::Create, Change::Delete],
+            (false, true) => vec![Change::Create],
+            (true, false) => vec![Change::Delete],
+            (true, true) => vec![Change::Modify],
         }
     }
 }
@@ -87,7 +80,7 @@ impl Debouncer {
     }
 
     /// デバウンス時間が過ぎたパスの状態を、変化にして消す
-    pub fn flush(&mut self, now: Instant) -> Vec<(PathBuf, ChangeKind)> {
+    pub fn flush(&mut self, now: Instant) -> Vec<(PathBuf, Change)> {
 		let mut ready_to_path: Vec<PathBuf> = Vec::new();
 		for (path, state) in &self.states {
 			if state.is_ready(now, self.window_time) {
@@ -105,4 +98,106 @@ impl Debouncer {
 		}
 		changes
 	}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::OsEventKind::{Changed, Created, Deleted};
+    use super::*;
+
+    const WINDOW: Duration = Duration::from_millis(500);
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    /// 1 つのパスに OS イベントを 10ms おきに送り、まとめた結果を返す
+    fn debounce(kinds: &[OsEventKind]) -> Vec<Change> {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        let mut at = start;
+        for kind in kinds {
+            at += ms(10);
+            debouncer.push(PathBuf::from("a.txt"), *kind, at);
+        }
+        let changes = debouncer.flush(at + WINDOW);
+        changes.into_iter().map(|(_, change)| change).collect()
+    }
+
+    // 設計書 5.3「デバウンスのまとめ方」の 7 通りの表。1 行が表の 1 行にあたる
+    #[test]
+    fn merge_by_start_and_end() {
+        // （はじめ・切り替わりの数・おわり, 届く OS イベント, まとめた結果）
+        let table: [(&str, &[OsEventKind], &[Change]); 7] = [
+            ("ある・0・ある", &[Changed], &[Change::Modify]),
+            ("ある・1・無い", &[Deleted], &[Change::Delete]),
+            ("ある・2・ある", &[Deleted, Created], &[Change::Modify]),
+            (
+                "ある・3・無い",
+                &[Deleted, Created, Deleted],
+                &[Change::Delete],
+            ),
+            ("無い・1・ある", &[Created], &[Change::Create]),
+            (
+                "無い・2・無い",
+                &[Created, Deleted],
+                &[Change::Create, Change::Delete],
+            ),
+            (
+                "無い・3・ある",
+                &[Created, Deleted, Created],
+                &[Change::Create],
+            ),
+        ];
+        for (row, kinds, expected) in table {
+            assert_eq!(debounce(kinds), expected, "{row}");
+        }
+    }
+
+    // 書き込みの Changed がいくつ挟まっても、結果は変わらない
+    #[test]
+    fn changed_in_between_does_not_matter() {
+        assert_eq!(debounce(&[Changed, Changed, Changed]), [Change::Modify]);
+        assert_eq!(debounce(&[Created, Changed, Changed]), [Change::Create]);
+        assert_eq!(debounce(&[Changed, Deleted]), [Change::Delete]);
+        assert_eq!(
+            debounce(&[Created, Changed, Deleted]),
+            [Change::Create, Change::Delete]
+        );
+    }
+
+    // デバウンス時間は、最後の OS イベントから数え直す
+    #[test]
+    fn window_restarts_at_last_event() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        let path = PathBuf::from("big.zip");
+        debouncer.push(path.clone(), Created, start);
+        debouncer.push(path.clone(), Changed, start + ms(400));
+
+        // 最初から 500ms では、まだ出ない
+        assert_eq!(debouncer.flush(start + ms(500)), []);
+        assert_eq!(debouncer.flush(start + ms(899)), []);
+        // 最後から 500ms ちょうどで出る。出したものは消える
+        assert_eq!(debouncer.flush(start + ms(900)), [(path, Change::Create)]);
+        assert_eq!(debouncer.flush(start + ms(2000)), []);
+    }
+
+    // 違うパスは、まとめない
+    #[test]
+    fn paths_are_independent() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        debouncer.push(PathBuf::from("a.txt"), Created, start);
+        debouncer.push(PathBuf::from("b.txt"), Deleted, start + ms(100));
+
+        assert_eq!(
+            debouncer.flush(start + ms(500)),
+            [(PathBuf::from("a.txt"), Change::Create)]
+        );
+        assert_eq!(
+            debouncer.flush(start + ms(600)),
+            [(PathBuf::from("b.txt"), Change::Delete)]
+        );
+    }
 }
