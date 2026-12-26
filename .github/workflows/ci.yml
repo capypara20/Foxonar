@@ -1,0 +1,52 @@
+# push と PR のたびに、Linux と Windows の両方でコードを確かめる（設計書 10.1「開発のしかた」）
+name: CI
+
+on:
+  push:
+  pull_request:
+
+# コードを読むだけなので、書き込む権限は渡さない
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      # 片方の OS で落ちても、もう片方の結果も見たいので、途中で止めない
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      # 版は rust-toolchain.toml から読む。ここには書かない（2 か所に書くと、ずれるため）
+      - name: Rust を入れる
+        run: rustup toolchain install
+
+      # どの版・どの種類（Windows は MSVC 版）で確かめたかを、記録に残す
+      - name: Rust の版を見る
+        run: rustc -vV
+
+      # ここから 3 つを別々の step にする。どれの結果かが、すぐ分かるように。
+      # 書式のずれと clippy の警告では落とさず、警告だけを出す
+
+      # ずれている所は、この step のログに出る。|| を両方の OS で使うため、Windows でも bash で走らせる。
+      # Windows では色の記号が警告の行の頭に付き、警告として読まれなくなるので、色を付けない
+      - name: 書式（fmt）
+        shell: bash
+        run: cargo fmt --check -- --color never || echo "::warning::書式がずれている。cargo fmt で直せる"
+
+      # clippy の警告は、PR のその行に黄色で出す。場所の読み取り方は clippy-matcher.json に書く
+      - name: 警告を行に出し始める
+        run: echo "::add-matcher::.github/clippy-matcher.json"
+
+      - name: よくない書き方（clippy）
+        run: cargo clippy
+
+      # テストでも同じ警告が出るので、2 回出さないように、ここで止める
+      - name: 警告を行に出すのを終える
+        run: echo "::remove-matcher owner=clippy::"
+
+      - name: テスト
+        run: cargo test
