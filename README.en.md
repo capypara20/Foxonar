@@ -4,9 +4,14 @@
 
 <h1 align="center">Foxonar</h1>
 
+<p align="center">A folder-watching tool that automatically runs jobs on matching items, with a Web UI.</p>
+
 <p align="center"><a href="README.md">日本語</a> | English</p>
 
-Foxonar is an app that watches your folders and automatically executes the jobs you have set up when a file arrives. Jobs can copy, move, start a program, and so on.
+## Overview
+
+Foxonar watches the folders you specify and automatically executes predefined jobs when it detects files or folders that match your conditions.
+Jobs can copy, move, start any program, and so on, and you can check what was detected and the results in the Web UI.
 
 > [!NOTE]
 > **Development has only just started.** So far, it can watch a folder and display changes; jobs are not executed yet. What has been decided is in the [design document](docs/design.md).
