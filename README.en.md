@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="assets/icon.png" width="128" alt="Foxonar icon">
+  <img src="assets/icon.png" width="128" alt="Foxonar icon: a fox looking out of a folder">
 </p>
 
 <h1 align="center">Foxonar</h1>
 
 <p align="center"><a href="README.md">日本語</a> | English</p>
 
-Foxonar is an app that automatically starts the work you have set up (copy, move, starting a program, and so on) when a file arrives in a folder. It logs what arrived, when, and what was executed, and when something was not executed, you can find out why. It is written in Rust.
+**A fox that watches your folders.** When a file arrives, Foxonar automatically starts the work you have set up (copy, move, starting a program, and so on). The logs show what arrived, what was executed, and, when something was not executed, why. It is written in Rust.
 
 > [!NOTE]
 > **Development has only just started.** So far, it can watch a folder and display changes; jobs are not executed yet. What has been decided is in the [design document](docs/design.md).
@@ -28,13 +28,12 @@ the results go to the run log, which you can view in the browser (Web UI)
 
 ## Planned features
 
-- It works on Windows and Linux (including servers without a screen) and watches folders. For each watched folder, you can choose how deep to watch and whether to include hidden files.
-- It tells create, modify, delete, rename, and move apart. When copying a large file or saving in Word, the OS sends many small reports, but they are merged into one change.
-- Jobs start after writing has finished. When a whole folder is copied in, Foxonar waits until its contents are complete.
-- Jobs can copy, move, and delete, and can start programs (exec). No shell is involved, so a file name is never executed as a command.
-- Every detected change is kept in the detection log, and every job result in the run log. Even without jobs, you can check what files arrived. When a job was not executed, the run log tells you why.
-- You can choose which to be told about by desktop notification: when a file arrives, when a job succeeds, and when it fails.
-- The config is written in TOML files. It can also be edited from the browser, and is reloaded automatically when it is rewritten.
+- On Windows and Linux (including servers without a screen), it tells create, modify, delete, rename, and move apart in your folders.
+- Jobs start only after a file has finished being written and its contents are complete.
+- Jobs can copy, move, and delete, and can start programs.
+- Every detected change and every job result is kept in the logs.
+- It can show a desktop notification when a file arrives, and when a job succeeds or fails.
+- The config can be written in TOML files or in the browser, and is reloaded automatically when it is rewritten.
 
 ## Documents
 
