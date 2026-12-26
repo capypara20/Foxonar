@@ -808,30 +808,48 @@ This chapter decides with what tools, and how, the behavior in chapters 1 to 9 i
 
 ### 10.1 Development setup
 
-Development is done on a Linux server (Ubuntu 26.04). Behavior on Linux is checked there with `cargo test`.
+Development is mainly done in Ubuntu-24.04 on WSL, and the program is also executed on Windows to check it. The repository is cloned in two places, which are kept in step through GitHub.
 
-On every push and PR, GitHub Actions executes fmt, clippy, and the tests on both Linux and Windows. Automated tests on Windows are left to it. On Windows, Actions uses its default MSVC build of Rust.
+| Place | Path | Use |
+|---|---|---|
+| WSL | `~/developer/foxonar` | Write code and execute it on Linux |
+| Windows | `C:\Users\capypara20\Developer\02_App\foxonar` | Design documents, working notes, Claude Code. cargo can also be used |
 
-Behavior on a real system that automated tests cannot show is checked on virtual machines.
+Files under `/mnt/c` are not touched directly from WSL, because it is slow, and because os events do not arrive when they are changed on the Windows side.
 
-The Rust version is set in `rust-toolchain.toml`. rustup uses this version both locally and on GitHub Actions.
+Checks on Windows are also done from WSL. An .exe built for Windows and started from WSL runs as a Windows program.
+
+```bash
+cargo test                                   # on Linux
+cargo test --target x86_64-pc-windows-gnu    # on Windows
+```
+
+The Rust version is set in `rust-toolchain.toml`. rustup uses this version in both clones.
 
 ```toml
 [toolchain]
-channel = "1.101.0"
+channel = "1.98.1"
 components = ["rustfmt", "clippy"]
 targets = ["x86_64-pc-windows-gnu"]
 ```
 
-An .exe for Windows can also be built on the Linux server. Execute `sudo apt install mingw-w64` once beforehand.
-
-```bash
-cargo build --target x86_64-pc-windows-gnu
-```
+On every push and PR, GitHub Actions executes fmt, clippy, and the tests on both Linux and Windows. On Windows, Actions uses its default MSVC build of Rust. Together with the gnu build used locally, both kinds are checked.
 
 Line endings are left to each git config. The contents of the repository are LF.
 
 By default, rust-analyzer shows Windows-only code (`#[cfg(windows)]`) dimmed. When writing such code, change the target setting to Windows.
+
+#### One-time setup
+
+On WSL, execute `sudo apt install mingw-w64`, and set the git name and email to the same as on Windows. Logging in to GitHub uses the Git Credential Manager on Windows.
+
+```bash
+git config --global user.name capypara20
+git config --global user.email (same as on Windows)
+git config --global credential.helper "/mnt/c/ProgramData/scoop/apps/git/current/mingw64/bin/git-credential-manager.exe"
+```
+
+On Windows, execute `rustup set default-host x86_64-pc-windows-gnu`. The default MSVC build cannot link without Visual Studio Build Tools.
 
 ### 10.2 How the program is put together
 

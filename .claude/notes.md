@@ -36,8 +36,8 @@
   - 設定ファイルのパスが `main.rs` に直接書いてある
   - 見本が `tests/data/trigger.toml` のまま（設計書では `hooks.toml`）。中の `target_folder_id = "inbox"` が、`foxonar.toml` の `photos` と合っていない
 - 最小の流れを止めている 8 件は、宿題一覧の「最小の流れで決めること」。決まったら、Issue の「設計待ち」のラベルを外す
-- AGENTS.md に、WSL で開発する話と Rust 1.98.1 が残っている。設計書 10.1「開発のしかた」に合わせて直す（README.md は「です・ます」で書く、という決まりも足す）。Roze が「あとで」と言ったので、頼まれてから
-- Linux サーバーに mingw-w64 を入れ、Windows 向けのビルドと、アイコンの埋め込みを確かめる（#17）
+- 設計書の「開発のしかた」は WSL と Windows の前提だが、今の clone は Linux の PC（`/home/capypara20/src/Foxonar`）にもある。直すか Roze に聞く
+- WSL で mingw-w64 を入れ、Windows 向けのビルドと、アイコンの埋め込みを確かめる（#17）
 - 要るときに試す実験
   - 本物の SMB の共有フォルダと、USB メモリ（FAT32）で、ファイル ID が使えるか
   - ReadDirectoryChangesExW で溢れたときに、受け取ったバイト数が 0 になるか
