@@ -53,7 +53,7 @@ C:\inbox に cat.jpg が来た
 
 ## 開発
 
-Rust 1.98.1 を使います（`rust-toolchain.toml` で決めています）。主に WSL（Ubuntu-24.04）で開発し、Windows 向けのビルドも WSL から行います。くわしくは、設計書の [10.1 開発のしかた](docs/design.ja.md#101-開発のしかた) に書きました。
+Rust 1.101.0 を使います（`rust-toolchain.toml` で決めています）。開発は Linux サーバー（Ubuntu 26.04）で行います。くわしくは、設計書の [10.1 開発のしかた](docs/design.ja.md#101-開発のしかた) に書きました。
 
 AI エージェント（Claude Code など）と一緒に設計しています。AI 向けの説明書は [AGENTS.md](AGENTS.md) です。
 

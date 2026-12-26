@@ -53,7 +53,7 @@ The Japanese documents are authoritative. If a translation disagrees, follow the
 
 ## Development
 
-Foxonar uses Rust 1.98.1 (set in `rust-toolchain.toml`). It is developed mainly in WSL (Ubuntu-24.04), and Windows builds are also made from WSL. See [10.1 Development setup](docs/design.md#101-development-setup) in the design document.
+Foxonar uses Rust 1.101.0 (set in `rust-toolchain.toml`). It is developed on a Linux server (Ubuntu 26.04). See [10.1 Development setup](docs/design.md#101-development-setup) in the design document.
 
 It is designed together with AI agents (Claude Code, etc.). The instructions for AI agents are in [AGENTS.md](AGENTS.md) (Japanese).
 
