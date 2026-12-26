@@ -6,7 +6,7 @@
 
 <p align="center"><a href="README.md">日本語</a> | English</p>
 
-Foxonar is an app that watches your folders and automatically executes the jobs you have set up when a file arrives. Jobs can copy, move, start a program, and so on. The files that arrived and the results of the jobs are kept in the logs.
+Foxonar is an app that watches your folders and automatically executes the jobs you have set up when a file arrives. Jobs can copy, move, start a program, and so on.
 
 > [!NOTE]
 > **Development has only just started.** So far, it can watch a folder and display changes; jobs are not executed yet. What has been decided is in the [design document](docs/design.md).
