@@ -6,7 +6,7 @@
 
 <p align="center"><a href="README.md">日本語</a> | English</p>
 
-**A fox that watches your folders.** When a file arrives, Foxonar automatically starts the work you have set up (copy, move, starting a program, and so on). The logs show what arrived, what was executed, and, when something was not executed, why. It is written in Rust.
+Foxonar is an app that watches your folders and automatically starts the work you have set up when a file arrives. The work can be copying, moving, starting a program, and so on. What arrived and what was executed are kept in the logs, and when something was not executed, you can check why. It is written in Rust.
 
 > [!NOTE]
 > **Development has only just started.** So far, it can watch a folder and display changes; jobs are not executed yet. What has been decided is in the [design document](docs/design.md).
