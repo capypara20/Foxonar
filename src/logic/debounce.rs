@@ -1,7 +1,7 @@
 use crate::conf::Change;
 use std::{
     collections::HashMap,
-    path::PathBuf,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
@@ -61,6 +61,9 @@ pub struct Debouncer {
     window_time: Duration,
     /// 状態管理
     states: HashMap<PathBuf, PathState>,
+    /// もうまとめ終わり、次の flush で出すのを待っている変化
+    /// 時刻は、最後に OS イベントを受け取った時刻
+    closed: Vec<(Instant, PathBuf, Change)>,
 }
 
 impl Debouncer {
@@ -68,10 +71,19 @@ impl Debouncer {
         Self {
             window_time: debounce_time,
             states: HashMap::new(),
+            closed: Vec::new(),
         }
     }
     /// OS イベントを受け取ったら、そのパスの状態を作るか、まとめる
     pub fn push(&mut self, path: PathBuf, kind: OsEventKind, at: Instant) {
+        // flush が遅れていても、デバウンス時間が過ぎた状態にはまとめない。
+        // デバウンス時間が 0 のときは必ずここを通るので、何もまとめないことになる
+        if let Some(state) = self.states.get(&path)
+            && state.is_ready(at, self.window_time)
+        {
+            self.close(&path);
+        }
+
         if let Some(state) = self.states.get_mut(&path) {
             state.merge(kind, at);
         } else {
@@ -79,7 +91,31 @@ impl Debouncer {
         }
     }
 
+    /// 1 つのパスの状態を消し、まとめた変化を closed に移す
+    fn close(&mut self, path: &Path) {
+        if let Some(state) = self.states.remove(path) {
+            let last_at = state.last_at;
+            for change in state.into_changes() {
+                self.closed.push((last_at, path.to_path_buf(), change));
+            }
+        }
+    }
+
+    /// いちばん近い締め切り（次に flush を呼ぶとよい時刻）。待っているものが無ければ None
+    ///
+    /// コアのループが、この時刻まで眠って待つために使う。
+    pub fn next_deadline(&self) -> Option<Instant> {
+        let waiting = self.states.values().map(|state| state.last_at);
+        let closed = self.closed.iter().map(|(last_at, _, _)| *last_at);
+        waiting
+            .chain(closed)
+            .min()
+            .map(|last_at| last_at + self.window_time)
+    }
+
     /// デバウンス時間が過ぎたパスの状態を、変化にして消す
+    ///
+    /// 最後の OS イベントが古い順に返す。
     pub fn flush(&mut self, now: Instant) -> Vec<(PathBuf, Change)> {
 		let mut ready_to_path: Vec<PathBuf> = Vec::new();
 		for (path, state) in &self.states {
@@ -88,15 +124,18 @@ impl Debouncer {
 			}
 		}
 
-		let mut changes = Vec::new();
 		for path in ready_to_path {
-			if let Some(state) = self.states.remove(&path) {
-				for change in state.into_changes() {
-					changes.push((path.to_path_buf(), change));
-				}
-			}
+			self.close(&path);
 		}
-		changes
+
+		// HashMap から取り出す順は毎回変わるので、並べ直す。sort_by は同じものどうしの
+		// 順を変えないので、同じパスの「作成と削除」は入れ替わらない
+		let mut closed = std::mem::take(&mut self.closed);
+		closed.sort_by(|a, b| (a.0, &a.1).cmp(&(b.0, &b.1)));
+		closed
+			.into_iter()
+			.map(|(_, path, change)| (path, change))
+			.collect()
 	}
 }
 
@@ -199,5 +238,91 @@ mod tests {
             debouncer.flush(start + ms(600)),
             [(PathBuf::from("b.txt"), Change::Delete)]
         );
+    }
+
+    // デバウンス時間より長く間が空いたら、flush が遅れても、別の変化にする
+    #[test]
+    fn late_event_is_another_change() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        let path = PathBuf::from("a.txt");
+        debouncer.push(path.clone(), Created, start);
+        debouncer.push(path.clone(), Changed, start + ms(600));
+
+        assert_eq!(
+            debouncer.flush(start + ms(1100)),
+            [(path.clone(), Change::Create), (path, Change::Modify)]
+        );
+    }
+
+    // デバウンス時間が 0 なら、まとめない
+    #[test]
+    fn zero_window_does_not_merge() {
+        let now = Instant::now();
+        let mut debouncer = Debouncer::new(Duration::ZERO);
+        let path = PathBuf::from("a.txt");
+        for kind in [Created, Changed, Changed] {
+            debouncer.push(path.clone(), kind, now);
+        }
+
+        let changes: Vec<Change> = debouncer.flush(now).into_iter().map(|c| c.1).collect();
+        assert_eq!(changes, [Change::Create, Change::Modify, Change::Modify]);
+    }
+
+    // 最後の OS イベントが古い順に出る。同じ時刻なら、パスの順
+    #[test]
+    fn flush_is_ordered() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        let names = ["e", "d", "c", "b", "a"];
+        for (i, name) in names.iter().enumerate() {
+            debouncer.push(PathBuf::from(name), Changed, start + ms(i as u64));
+        }
+        debouncer.push(PathBuf::from("0"), Created, start + ms(4));
+        debouncer.push(PathBuf::from("0"), Deleted, start + ms(4));
+
+        let changes = debouncer.flush(start + ms(1000));
+        let expected = [
+            ("e", Change::Modify),
+            ("d", Change::Modify),
+            ("c", Change::Modify),
+            ("b", Change::Modify),
+            ("0", Change::Create),
+            ("0", Change::Delete),
+            ("a", Change::Modify),
+        ]
+        .map(|(name, change)| (PathBuf::from(name), change));
+        assert_eq!(changes, expected);
+    }
+
+    // いちばん近い締め切りを返す。その時刻に flush すると、必ず何か出る
+    #[test]
+    fn next_deadline_is_nearest() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        assert_eq!(debouncer.next_deadline(), None);
+
+        debouncer.push(PathBuf::from("a.txt"), Created, start);
+        debouncer.push(PathBuf::from("b.txt"), Created, start + ms(100));
+        assert_eq!(debouncer.next_deadline(), Some(start + ms(500)));
+
+        // a.txt の締め切りが延びたので、b.txt のほうが近くなる
+        debouncer.push(PathBuf::from("a.txt"), Changed, start + ms(200));
+        assert_eq!(debouncer.next_deadline(), Some(start + ms(600)));
+        assert_eq!(debouncer.flush(start + ms(600)).len(), 1);
+
+        assert_eq!(debouncer.next_deadline(), Some(start + ms(700)));
+        assert_eq!(debouncer.flush(start + ms(700)).len(), 1);
+        assert_eq!(debouncer.next_deadline(), None);
+    }
+
+    // まとめ終わって出すのを待っている変化があれば、もう過ぎた時刻を返す（眠りすぎない）
+    #[test]
+    fn next_deadline_counts_closed_changes() {
+        let start = Instant::now();
+        let mut debouncer = Debouncer::new(WINDOW);
+        debouncer.push(PathBuf::from("a.txt"), Created, start);
+        debouncer.push(PathBuf::from("a.txt"), Changed, start + ms(600));
+        assert_eq!(debouncer.next_deadline(), Some(start + ms(500)));
     }
 }
