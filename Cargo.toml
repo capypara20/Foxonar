@@ -1,0 +1,16 @@
+[package]
+name = "foxonar"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+globset = "0.4.22"
+notify = "8.2.1"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+toml = "1.1.8"
+
+
+[build-dependencies]
+image = "0.25.10"
+winresource = "0.1.34"

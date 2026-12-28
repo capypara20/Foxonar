@@ -1,0 +1,5 @@
+# パスは、リポジトリのいちばん上で cargo run したときの場所
+[[folder]]
+id = "inbox"
+path = "tests/data/inbox"
+max_depth = 0
