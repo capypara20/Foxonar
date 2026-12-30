@@ -1,4 +1,4 @@
-# PR と、main への push のたびに、Linux と Windows の両方でコードを確かめる（設計書 10.1「開発のしかた」）
+# PR と、main への push のたびに、Linux と Windows の両方でコードを確かめる
 name: CI
 
 # どのブランチの push でも走らせると、PR を出したブランチで同じ確認が 2 回走る

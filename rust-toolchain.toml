@@ -1,4 +1,4 @@
-# 手元と GitHub Actions で、同じ版の Rust を使うため（設計書 10.1「開発のしかた」）。
+# 手元と GitHub Actions で、同じ版の Rust を使うため。
 # 版を上げるときは、ここを直す。
 [toolchain]
 channel = "1.101.0"

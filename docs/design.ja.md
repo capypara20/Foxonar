@@ -843,34 +843,7 @@ Windows のサービスと、画面のないサーバーでは、デスクトッ
 
 この章では、1〜9 章の動きを、どの道具で、どう組み立てるかを決める。
 
-### 10.1 開発のしかた
-
-Linux サーバー（Ubuntu 26.04）で開発する。Linux での動きは、その場で `cargo test` を走らせて確かめる。
-
-PR と、main への push のたびに、GitHub Actions で fmt・clippy・テストを、Linux と Windows の両方で走らせる。Windows での自動テストは、ここに任せる。書式のずれと clippy の警告では失敗にせず、警告を出すだけにする。clippy の警告は、PR の差分のその行に出す。Actions の Windows は既定の MSVC 版の Rust のまま使う。
-
-自動テストでは分からない実機での動きは、仮想マシンで確かめる。
-
-Rust のバージョンは `rust-toolchain.toml` で決める。手元でも GitHub Actions でも、rustup がこのバージョンを使う。
-
-```toml
-[toolchain]
-channel = "1.101.0"
-components = ["rustfmt", "clippy"]
-targets = ["x86_64-pc-windows-gnu"]
-```
-
-Windows 向けの .exe を Linux サーバーでビルドするときは、最初に 1 回だけ `sudo apt install mingw-w64` を行う。
-
-```bash
-cargo build --target x86_64-pc-windows-gnu
-```
-
-改行コードはそれぞれの git の設定に任せる。リポジトリの中身は LF になる。
-
-rust-analyzer は、そのままだと Windows だけのコード（`#[cfg(windows)]`）を薄く表示する。そこを書くときは、target の設定を Windows 向けに変える。
-
-### 10.2 プログラムの組み立て
+### 10.1 プログラムの組み立て
 
 パッケージは 1 つとする。`tests/` から呼べるように、`main.rs` は起動するだけにして、中身は `lib.rs` の下に置く。
 
@@ -945,7 +918,7 @@ loop {
 }
 ```
 
-### 10.3 SQLite と ID
+### 10.2 SQLite と ID
 
 SQLite のファイルは 1 つとする（場所は [4.5 設定ファイルの形](#45-設定ファイルの形)）。中の表は次のとおりである。
 
@@ -1005,7 +978,7 @@ SQLite のファイルは 1 つとする（場所は [4.5 設定ファイルの�
 
 最後に振った番号を覚えておき、起動したときに続きから振る。古い行を消しても、番号は戻さない。書く前にコアが落ちると番号が飛ぶことはあるが、重なることは無い。
 
-### 10.4 使うクレート
+### 10.3 使うクレート
 
 | クレート | 使う所 |
 |---|---|
