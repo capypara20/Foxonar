@@ -8,7 +8,7 @@ Foxonar は、監視フォルダを見張り、変化を検知して、トリガ
 |---|---|
 | どう動くべきか（決まったこと） | [docs/design.ja.md](docs/design.ja.md)（設計書）。書く部品の節と、10.2「プログラムの組み立て」を先に読む |
 | 言葉の意味と、使ってよい言い方 | [docs/glossary.ja.md](docs/glossary.ja.md)（用語集） |
-| 何をどの順に作るか | 設計書 10.5「実装の進め方」 |
+| 何を作るか、先に何が要るか | GitHub の Issue（「先に要るもの」の欄） |
 | まだ決まっていないこと | [docs/todo.ja.md](docs/todo.ja.md)（宿題一覧） |
 | 図で見た全体の動き | [docs/flow/flow.html](docs/flow/flow.html)（見取り図。食い違うときは設計書に従う） |
 | 文書の書き方 | [docs/writing.ja.md](docs/writing.ja.md)（**文書を直す前に必ず読む**） |
