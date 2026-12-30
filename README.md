@@ -53,7 +53,13 @@ C:\inbox に cat.jpg が来た
 
 ## 開発
 
-Rust 1.101.0 を使います（`rust-toolchain.toml` で決めています）。開発は Linux サーバー（Ubuntu 26.04）で行います。くわしくは、設計書の [10.1 開発のしかた](docs/design.ja.md#101-開発のしかた) に書きました。
+Rust 1.101.0 を使います（`rust-toolchain.toml` で決めています）。PR を出すと、GitHub Actions が Linux と Windows の両方でテストします。
+
+Linux で Windows 向けの .exe をビルドするときは、mingw-w64 を入れてから、次のコマンドを使います。
+
+```bash
+cargo build --target x86_64-pc-windows-gnu
+```
 
 AI エージェント（Claude Code など）と一緒に設計しています。AI 向けの説明書は [AGENTS.md](AGENTS.md) です。
 
