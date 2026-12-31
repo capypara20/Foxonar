@@ -1,6 +1,6 @@
 # 文書の書き方
 
-`docs/` の文書、README、AGENTS.md を直すときの決まりである。
+`docs/` の文書、README、AGENTS.md、CONTRIBUTING.md を直すときの決まりである。
 
 ## どこに何を書くか
 

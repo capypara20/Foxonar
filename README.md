@@ -61,7 +61,7 @@ Linux で Windows 向けの .exe をビルドするときは、mingw-w64 を入�
 cargo build --target x86_64-pc-windows-gnu
 ```
 
-AI エージェント（Claude Code など）と一緒に設計しています。AI 向けの説明書は [AGENTS.md](AGENTS.md) です。
+AI エージェント（Claude Code など）と一緒に設計しています。AI 向けの説明書は [AGENTS.md](AGENTS.md)、Issue・コミット・PR の書き方は [CONTRIBUTING.md](CONTRIBUTING.md) です。
 
 ## ライセンス
 
