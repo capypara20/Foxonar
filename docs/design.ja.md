@@ -351,14 +351,8 @@ steps = [
 ### 5.1 OS イベントの受け取り方
 
 OS イベントは notify クレートで受け取る。
-
-Windows では、ReadDirectoryChangesExW をデフォルトで使用する。notify の `with_windows_extended_information` を有効にすると使われ、消えたものがファイルかフォルダかも分かる（notify 9.0.1 の `src/windows.rs`）。
-
-ただし、この命令は NTFS でしか使えず、使えない場所では見張りがエラーになる（notify 9.0.1 の `src/config.rs`）。ネットワークのフォルダなども見張れるように、そのときは ReadDirectoryChangesW を使って見張り直す。
-
-溢れは、どちらの命令でも `Flag::Rescan` で届く。監視フォルダが消えたときは、削除が届いてから見張りが終わる（どちらも notify 9.0.1 の `src/windows.rs`）。
-
-移動と隠しファイルは、notify から届くものだけでは見分けられないことがある。その補い方は [5.9 移動と隠しファイルの見分け方](#59-移動と隠しファイルの見分け方) に書く。
+Windows では、ReadDirectoryChangesExW をデフォルトで使用する。
+このAPIでは NTFS でしか使えず、使えない場所では見張りがエラーになるため、ネットワークのフォルダなども見張れるように ReadDirectoryChangesW を使って見張り直す。
 
 ### 5.2 監視フォルダの条件
 
