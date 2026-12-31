@@ -54,8 +54,8 @@ NOTES_FILES = (ROOT / ".claude" / "notes.md", ROOT / ".claude" / "notes-ai.md")
 STATE = ROOT / ".claude" / "state" / "hook_state.json"
 
 # 書き換えたら突き合わせを走らせるファイル（ROOT からの相対パス）
-WATCHED_DIRS = ("docs",)
-WATCHED_FILES = ("AGENTS.md",)
+WATCHED_DIRS = ("docs", ".github")
+WATCHED_FILES = ("AGENTS.md", "CONTRIBUTING.md")
 
 
 def setup_utf8() -> None:

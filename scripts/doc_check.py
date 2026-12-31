@@ -35,7 +35,18 @@ LINK_FILES = [
     ROOT / "README.md",
     ROOT / "README.en.md",
     ROOT / "AGENTS.md",
+    ROOT / "CONTRIBUTING.md",
     ROOT / ".claude" / "README.md",
+]
+# 設計書の節を「5.3「デバウンスのまとめ方」」の形で指すファイル。番号は設計書を直すと変わるので、
+# コードのコメントまで調べる
+SECTION_REF_FILES = [
+    ROOT / "AGENTS.md",
+    ROOT / "CONTRIBUTING.md",
+    *sorted(DOCS.glob("*.ja.md")),
+    *sorted((ROOT / ".github").rglob("*.md")),
+    *sorted((ROOT / "src").rglob("*.rs")),
+    *sorted((ROOT / "tests").rglob("*.rs")),
 ]
 # 「論点 X」が残っていないかを調べるファイル（論点の記号は 2026-10-21 にやめた。
 # 昔の議論の記録 docs/archive/ は、当時のまま残すので外す）
@@ -43,7 +54,7 @@ REF_FILES = [GLOSSARY_JA, DESIGN, TODO, ROOT / "AGENTS.md"]
 # 使わない言葉を調べるファイル
 BANNED_WORD_FILES = [DESIGN, TODO]
 # 人の名前を書かないファイル（docs/ の *.md と、図つきのページ docs/flow/ のほかに）
-NAME_FREE_FILES = [ROOT / "README.md", ROOT / "README.en.md", ROOT / "AGENTS.md"]
+NAME_FREE_FILES = [ROOT / "README.md", ROOT / "README.en.md", ROOT / "AGENTS.md", ROOT / "CONTRIBUTING.md"]
 
 LEVEL_NAMES = {"error": "エラー", "warning": "警告", "info": "お知らせ"}
 
@@ -312,6 +323,58 @@ def section_numbers(path: Path) -> dict[str, int]:
     return numbers
 
 
+def section_names() -> dict[str, str]:
+    """設計書の節の番号と名前（例：{"5.3": "デバウンスのまとめ方"}）。"""
+    names: dict[str, str] = {}
+    for _no, line, in_code in read_lines(DESIGN):
+        m = None if in_code else re.match(r"^#{2,3} (\d+(?:\.\d+)?)\.?\s+(.+?)\s*$", line)
+        if m:
+            names[m.group(1)] = m.group(2)
+    return names
+
+
+def check_section_refs(report: Report) -> None:
+    """設計書の節を指す所の、番号と名前が、今の設計書の見出しと合っているか。
+
+    見るのは「5.3「デバウンスのまとめ方」」「7 章「ランの実行」」と、
+    [5.3 デバウンスのまとめ方](#…) の 3 つの書き方。
+    """
+    names = section_names()
+    quoted = re.compile(r"(?<![\d.])(?:(\d+\.\d+)|(\d+) 章)「([^「」]+)」")
+    linked = re.compile(r"\[(\d+(?:\.\d+)?)\.? ([^\]]+)\]\((?:design\.ja\.md|docs/design\.ja\.md)?#")
+    for path in SECTION_REF_FILES:
+        for no, line, _in_code in read_lines(path):
+            refs = [(a or b, name) for a, b, name in quoted.findall(line)]
+            refs += linked.findall(line)
+            for num, name in refs:
+                if num not in names:
+                    report.add("error", path, no, f"設計書に {num} の節がありません（「{name}」を指している）")
+                elif names[num] != name.replace("`", ""):
+                    report.add("error", path, no, f"設計書の {num} は「{names[num]}」です（「{name}」と書いてある）")
+
+
+def check_todo_refs(report: Report) -> None:
+    """コードのコメントが指す宿題一覧の項目が、まだ宿題一覧にあるか。
+
+    無ければ、もう決まって設計書へ移ったのに、コメントが古いままになっている。
+    """
+    items = set()
+    for _no, line, in_code in read_lines(TODO):
+        cells = None if in_code else table_cells(line)
+        if cells:
+            items.add(cells[0])
+        elif line.startswith("#"):
+            items.add(line.lstrip("# ").strip())
+    pattern = re.compile(r"宿題一覧(?:の)?「([^「」]+)」")
+    for path in SECTION_REF_FILES:
+        if path.suffix != ".rs":
+            continue
+        for no, line, _in_code in read_lines(path):
+            for name in pattern.findall(line):
+                if name not in items:
+                    report.add("warning", path, no, f"宿題一覧に「{name}」がありません。決まったなら、設計書の節を指すように直す")
+
+
 def check_english_design(report: Report) -> None:
     """英訳の設計書と、節の番号がそろっているか。
 
@@ -405,6 +468,8 @@ def main() -> int:
     check_banned_words(report)
     check_english_glossary(report, ja_terms)
     check_english_design(report)
+    check_section_refs(report)
+    check_todo_refs(report)
     check_design_has_only_decided(report)
     check_no_names(report)
     collect_todo(report)

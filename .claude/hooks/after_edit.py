@@ -1,4 +1,4 @@
-"""PostToolUse フック：文書（docs/、AGENTS.md）を書き換えた直後に突き合わせる。
+"""PostToolUse フック：文書（docs/、.github/、AGENTS.md、CONTRIBUTING.md）を書き換えた直後に突き合わせる。
 
 エラーがあれば終了コード 2 で Claude に知らせ、その場で直させる（内側のループ）。
 """
