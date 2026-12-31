@@ -57,11 +57,11 @@ flowchart TD
 | AGENTS.md | [../AGENTS.md](../AGENTS.md) | AI 共通の説明書。Claude Code も Copilot や Codex もこれを読む。Claude Code は `CLAUDE.md` があるとこちらを読まないので、`CLAUDE.md` は置かない |
 | CONTRIBUTING.md | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Issue・ブランチ・コミット・PR の書き方。人にも AI にも同じ決まりを当てはめる |
 | 突き合わせスクリプト | [../scripts/doc_check.py](../scripts/doc_check.py) | 機械で分かるずれを見つける。**合格の基準** |
-| コミットメッセージの確認 | [../scripts/check_msg.py](../scripts/check_msg.py) | タイトルの長さや改行の幅が、決まった形式に合っているかを確かめる |
+| コミットメッセージの確認 | [../scripts/check_msg.py](../scripts/check_msg.py) | タイトルの長さや改行の幅が、決まった形式に合っているか、AI の署名が付いていないかを確かめる |
 | スキル doc-check | [skills/doc-check/SKILL.md](skills/doc-check/SKILL.md) | スクリプト＋エージェント 2 人で文書を突き合わせる手順。ふだんは前回からの差分だけを調べる。報告は `.claude/state/doc-check/` に残る |
 | エージェント term-guardian | [agents/term-guardian.md](agents/term-guardian.md) | 用語の番人（読むだけ） |
 | エージェント design-verifier | [agents/design-verifier.md](agents/design-verifier.md) | 設計の検証役（読むだけ）。書いた本人とは別の目 |
-| フック | [settings.json](settings.json)、[hooks/](hooks/) | 上の図のとおり自動で動く |
+| フック | [settings.json](settings.json)、[hooks/](hooks/) | 上の図のとおり自動で動く。`settings.json` の `attribution` で、Claude Code がコミットに自分の署名を付けないようにもしている |
 
 ## 使い方
 
