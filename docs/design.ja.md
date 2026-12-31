@@ -354,7 +354,7 @@ OS イベントは notify クレートで受け取る。
 
 Windows では、ReadDirectoryChangesExW をデフォルトで使用する。notify の `with_windows_extended_information` を有効にすると使われ、消えたものがファイルかフォルダかも分かる（notify 9.0.1 の `src/windows.rs`）。
 
-この命令は NTFS でしか使えず、使えない場所では見張りがエラーになる（notify 9.0.1 の `src/config.rs`）。そのときは、古い命令（ReadDirectoryChangesW）で見張り直す。
+ただし、この命令は NTFS でしか使えず、使えない場所では見張りがエラーになる（notify 9.0.1 の `src/config.rs`）。ネットワークのフォルダなども見張れるように、そのときは ReadDirectoryChangesW を使って見張り直す。
 
 溢れは、どちらの命令でも `Flag::Rescan` で届く。監視フォルダが消えたときは、削除が届いてから見張りが終わる（どちらも notify 9.0.1 の `src/windows.rs`）。
 
@@ -558,7 +558,7 @@ Windows では、別のフォルダへの移動は Deleted と Created に分か
 - ファイル ID が同じ Deleted と Created が続いたら、1 つの移動として組み合わせる。
 - 属性で、隠しファイルかどうかを見分ける。
 
-古い命令で見張っている場所では、移動は「削除と作成」になる。見張りを始めたときに、そのことをアプリログと Web UI で知らせる。
+ReadDirectoryChangesW で見張っている場所では、移動は「削除と作成」になる。見張りを始めたときに、そのことをアプリログと Web UI で知らせる。
 
 ## 6. 発火
 
