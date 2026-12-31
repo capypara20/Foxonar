@@ -60,7 +60,7 @@ flowchart TD
 | コミットメッセージの確認 | [../scripts/check_msg.py](../scripts/check_msg.py) | タイトルの長さや改行の幅が、決まった形式に合っているか、AI の署名が付いていないかを確かめる |
 | スキル doc-check | [skills/doc-check/SKILL.md](skills/doc-check/SKILL.md) | スクリプト＋エージェント 2 人で文書を突き合わせる手順。ふだんは前回からの差分だけを調べる。報告は `.claude/state/doc-check/` に残る |
 | エージェント term-guardian | [agents/term-guardian.md](agents/term-guardian.md) | 用語の番人（読むだけ） |
-| エージェント design-verifier | [agents/design-verifier.md](agents/design-verifier.md) | 設計の検証役（読むだけ）。書いた本人とは別の目 |
+| エージェント design-verifier | [agents/design-verifier.md](agents/design-verifier.md) | 設計の検証役（読むだけ）。書いた本人とは別の目。見るのは文書どうしの食い違いで、OS やクレートの実際の動きと合うかは見ない。それは、作る前に確かめる（[AGENTS.md](../AGENTS.md)「設計書は、確かめながら使う」） |
 | フック | [settings.json](settings.json)、[hooks/](hooks/) | 上の図のとおり自動で動く。`settings.json` の `attribution` で、Claude Code がコミットに自分の署名を付けないようにもしている |
 
 ## 使い方
