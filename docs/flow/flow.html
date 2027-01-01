@@ -110,22 +110,20 @@ steps = [
   </section>
 
   <section class="page" data-group="ext" id="placeholder" data-title="プレースホルダ" data-refs="steps">
-    <h2>来たファイルの場所を、設定に埋め込む</h2>
+    <h2>来たファイルやフォルダの場所を、設定に埋め込む</h2>
     <p class="lead"><code>${path}</code> のように書いた所は、ランごとの値に置き換わる。監視フォルダが <code>C:\in</code> のとき、次の部分を指す。</p>
     <div class="card fig">
       <div class="parts">
         <div class="seg s1">C:\in</div><div class="seg s2">\photos</div><div class="seg s3">\cat</div><div class="seg s4">.jpg</div>
         <div class="bar" style="grid-column:1/5"><code>${path}</code>C:\in\photos\cat.jpg</div>
-        <div class="bar" style="grid-column:1/3"><code>${dir}</code>C:\in\photos</div>
+        <div class="bar" style="grid-column:1/3"><code>${parent}</code>C:\in\photos</div>
         <div class="bar" style="grid-column:3/5"><code>${name}</code>cat.jpg</div>
-        <div class="bar" style="grid-column:2/5"><code>${rel}</code>photos\cat.jpg</div>
         <div class="bar" style="grid-column:3/4"><code>${stem}</code>cat</div>
         <div class="bar" style="grid-column:4/5"><code>${ext}</code>jpg</div>
       </div>
       <div class="kinds">
         <div><b>${date}　${time}</b>変化を検知した日と時刻。2026-10-25 と 23-59-10</div>
-        <div><b>${old_path}</b>名前変更・移動の、変わる前のパス</div>
-        <div><b>${env:NAME}</b>環境変数 NAME の値</div>
+        <div><b>${old_path}　${old_name}　${old_parent}</b>名前変更・移動の、変わる前のパス・名前・親フォルダ</div>
       </div>
     </div>
     <p class="note">日付は、ランが始まった日ではなく、変化を検知した日である。待っている間に日付が変わっても、来た日のままになる。</p>
