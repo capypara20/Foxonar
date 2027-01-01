@@ -287,7 +287,7 @@ mod tests {
             id = "thumbnail"
             name = "サムネイル"
             steps = [
-              { exec = "magick", args = ['${path}', '-resize', '200x200', '${dir}\thumb_${name}'] },
+              { exec = "magick", args = ['${path}', '-resize', '200x200', '${parent}\thumb_${name}'] },
             ]
         "#;
         let hooks: JobTriggerConf = toml::from_str(text).unwrap();
@@ -302,7 +302,7 @@ mod tests {
         // トリガーが指すジョブが、同じファイルの中にある
         assert_eq!(hooks.job[0].id, t.jobs[0]);
         // '…' の中の \ はそのまま
-        assert_eq!(hooks.job[0].steps[0].args[3], r"${dir}\thumb_${name}");
+        assert_eq!(hooks.job[0].steps[0].args[3], r"${parent}\thumb_${name}");
     }
 
     // トリガーのジョブは、書いた順のまま並ぶ
@@ -418,10 +418,10 @@ mod tests {
             id = "thumbnail"
             name = "サムネイル"
             steps = [
-              { exec = "magick", args = ['${path}', '-resize', '200x200', '${dir}/thumb_${name}'] },
+              { exec = "magick", args = ['${path}', '-resize', '200x200', '${parent}/thumb_${name}'] },
               {
                 exec = "upload",
-                args = ['${dir}/thumb_${name}'],
+                args = ['${parent}/thumb_${name}'],
               },
             ]
         "#;
@@ -434,7 +434,7 @@ mod tests {
         assert_eq!(j.steps[0].exec, "magick");
         assert_eq!(
             j.steps[0].args,
-            vec!["${path}", "-resize", "200x200", "${dir}/thumb_${name}"]
+            vec!["${path}", "-resize", "200x200", "${parent}/thumb_${name}"]
         );
         assert_eq!(j.steps[1].exec, "upload");
         // ジョブだけで、トリガーが無くても読める（設計書 4.3「設定の部品のつながり」）
