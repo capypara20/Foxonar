@@ -2,7 +2,7 @@
 name: バグ
 about: 設計書に書いた動きと、実際の動きが違う
 title: ""
-labels: []
+labels: ["不具合"]
 assignees: []
 ---
 
